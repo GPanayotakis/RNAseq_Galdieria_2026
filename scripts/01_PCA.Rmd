@@ -1,0 +1,386 @@
+---
+title: "01_PCA"
+author: "Gabby Panayotakis"
+date: "2026-11-18"
+output: html_document
+---
+
+# Principal components analysis
+
+- [Prepare environment and set variables](#prepare-environment)
+- [Load and prepare data](#load-data)
+- [PCA](#pca)
+- [Spearman correlation coefficients](#spearman-correlation)
+- [Density plots](#density-plots)
+- [Save](#save)
+
+# Prepare environment
+
+```{r}
+rm(list = ls())
+library(tidyverse)
+library(vegan)
+library(mixOmics)
+library(ggrepel)
+library(patchwork)
+```
+
+# Set variables
+
+```{r}
+#INPUT FILES
+gcount.file <- "data/salmon.tpm.tsv" #TPM
+trtinfo.file <- "data/trtinfo.csv"
+#OUTPUT FILES
+ggtitle <- "PCA - tpm - all_samples"
+#PCA plots
+PCA.plot.pdf <- "output/01_PCA/PCA.pdf"
+PCA.plot.jpg <- "output/01_PCA/PCA.jpg"
+PCA.plot.lab.pdf <- "output/01_PCA/PCA_lab.pdf"
+PCA.plot.lab.jpg <- "output/01_PCA/PCA_lab.jpg"
+#Spearman correlation coefficients
+cor_table.df.csv <- "output/01_PCA/cor.table.csv"
+cor_table.df.raw.csv <- "output/01_PCA/cor.table.raw.csv"
+pval.print.csv <- "output/01_PCA/cor.table.pval.csv"
+#PLSDA biplots
+PLSDA.biplot.pdf <- "output/01_PCA/PLSDA.biplot.pdf"
+PLSDA.biplot.jpg <- "output/01_PCA/PLSDA.biplot.jpg"
+#PLSDA clusters
+PLSDA.clusters.pdf <- "output/01_PCA/PLSDA.clusters.pdf"
+PLSDA.clusters.jpg <- "output/01_PCA/PLSDA.clusters.jpg"
+```
+
+# Load data
+
+```{r}
+gcount <- read.csv(gcount.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")
+head(gcount[1:10], )
+backup.gcount <- gcount
+#treatment info
+trtinfo <- read.csv(trtinfo.file, header = TRUE, sep = ",", fileEncoding = "UTF-8-BOM")
+head(trtinfo[1:10], )
+backup.trtinfo <- trtinfo
+```
+
+# Log normalize data
+
+```{r}
+gcount <- as.data.frame(t(gcount))
+gcount[gcount == 0] <- 1
+gcount <- log(gcount)
+```
+
+# PCA
+
+```{r}
+PCA.all_samples <- prcomp(gcount); PCA.all_samples #do the PCA
+pc.data.all_samples <- summary(PCA.all_samples)
+plot(PCA.all_samples)
+#variance
+variance.all_samples <- as.data.frame(pc.data.all_samples[["importance"]]); variance.all_samples
+variance.plot <- variance.all_samples %>%
+    dplyr::filter(rownames(variance.all_samples) == "Proportion of Variance")
+variance.plot = variance.plot*100
+variance.plot <- round(variance.plot)
+#prepare for plotting
+x_vals.all_samples <- as.data.frame(PCA.all_samples[["x"]])
+x_vals.sample.list <- rownames(x_vals.all_samples)
+trtinfo.sample.list <- trtinfo$sample_id
+x_vals.sample.list %in% trtinfo.sample.list #should be true
+x_vals.all_samples$sample_id <- row.names(x_vals.all_samples)
+all.data.all_samples <- full_join(
+    full_join(x_vals.all_samples, trtinfo, by = "sample_id"),
+    trtinfo,
+    by = "sample_id")
+```
+
+## Plot
+
+```{r}
+PCA_ggplot <- function(PC.plot, var.plot){
+    ggplot(PC.plot, aes(x = PC1, y = PC2)) +
+    geom_point(size = 8) +
+    xlab(paste0("PC1: ", var.plot$PC1, "% Variance")) +
+    ylab(paste0("PC2: ", var.plot$PC2, "% Variance")) +
+    theme_bw() + #Set background color
+    theme(panel.border = element_blank(), # Set border
+        axis.line = element_line(colour = "black", size = 0.6), #Set axes color
+        axis.title = element_text(colour = "black", size = 14, face = "bold"), #Axis title size
+        axis.text = element_text(size = 10),
+        plot.background=element_blank(), #Set the plot background
+        plot.title = element_text(color="black", size=18, face="bold")
+)
+}
+```
+
+First, put the legend in the correct order
+```{r}
+all.data.all_samples$timepoint.x <- factor(all.data.all_samples$timepoint.x, 
+                                           levels = c("TP1", "TP2", "TP3", "TP4",
+                                                      "TP5", "TP6", "TP7", "TP8",
+                                                      "TP9", "TP10", "TP11", "TP12",
+                                                      "TP13", "TP14"))
+```
+
+```{r}
+color_list <- c("NONE" = "#008000", 
+                  "GLU1" = "#ffa500",
+                  "GLU2" = "#ffa500",
+                  "LAC1" = "#87ceeb",
+                  "LAC2" = "#87ceeb")
+
+shape_list <- c("NONE" = 16, 
+                  "GLU1" = 15,
+                  "GLU2" = 0,
+                  "LAC1" = 17,
+                  "LAC2" = 2)
+```
+
+```{r}
+PCA.plot <- PCA_ggplot(all.data.all_samples, variance.plot) +
+    ggtitle(ggtitle) +
+    aes(colour = treatment.x, 
+        shape = treatment.x,
+        alpha = .5
+       ) +
+    
+    scale_color_manual(values=color_list) +
+    
+    scale_shape_manual(values = shape_list)
+    
+print(PCA.plot)
+```
+
+With labels
+
+```{r}
+PCA.plot.lab <- PCA_ggplot(all.data.all_samples, variance.plot) +
+    ggtitle(ggtitle) +
+    aes(colour = treatment.x, 
+        shape = treatment.x,
+        alpha = .5
+       ) +
+    
+    scale_color_manual(values=color_list) +
+    
+    scale_shape_manual(values = shape_list) +
+    
+    geom_label_repel(
+                     aes(label = timepoint.x, colour = treatment.x),
+                     max.overlaps = 60,
+                     fill = "white",
+                     min.segment.length = 0,
+    ) 
+    
+print(PCA.plot.lab)
+```
+
+# Spearman correlation
+
+```{r}
+#prepare metadata
+all.md <- dplyr::select(all.data.all_samples, sample_id:conditionNumber.x) #pull out metadata
+all.md <- lapply(all.md, as.factor) #turn into factor
+all.md <- as.data.frame(lapply(all.md, as.numeric)) #turn into numeric
+all.md$sample_id    <- all.data.all_samples$sample_id #add back sample_id col
+#make cor_table df
+cor_table <- full_join(all.data.all_samples, all.md, by = "sample_id") #make central cor_table
+cor_table <- cor_table %>%
+    dplyr::select(PC1:PC148, groupName.x.y:conditionNumber.x.y) #keep only the PCs and the factor cols
+#do the correlation
+cor_table <- round(cor(cor_table, method = "spearman"), digits=2)
+plot(cor_table)
+#clean for better visualization
+cor_table.df <- as.data.frame(cor_table)
+    cor_table.df.raw <- cor_table.df
+
+cor_table.df <- cor_table.df %>%
+    dplyr::select(PC1:PC10) %>%
+    dplyr::filter(grepl(".x.y", rownames(cor_table.df), ignore.case = TRUE))
+
+head(cor_table.df)
+```
+
+Generate pvalue for your top correlated metadata
+
+```{r}
+pval <- kruskal.test(PC1 ~ diurnal_or_continuous.x.y, data = cor_table)
+pval.print <- rbind(pval$method, pval$data.name, pval$p.value)
+print(pval.print)
+```
+
+
+# Density plots
+
+```{r}
+pca_density <- data.frame(
+  PC1 = all.data.all_samples$PC1,
+  PC2 = all.data.all_samples$PC2,
+  Treatment = all.data.all_samples$treatment.x
+)
+PC1_min <- min(pca_density$PC1)
+PC2_min <- min(pca_density$PC2)
+PC1_max <- max(pca_density$PC1)
+PC2_max <- max(pca_density$PC2)
+
+
+pca_density_1 <- pca_density %>% dplyr::filter(Treatment %in% c("GLU1", "LAC1", "NONE"))
+pca_density_2 <- pca_density %>% dplyr::filter(Treatment %in% c("GLU2", "LAC2"))
+```
+
+PC1 
+```{r}
+max_densities_PC1_fcn <- function(df) {
+    df %>%
+  group_by(Treatment) %>%
+  summarize(
+    peak_x = {
+      d <- density(PC1)
+      d$x[which.max(d$y)]
+    }
+  )
+}
+
+max_densities_PC1_1 <- max_densities_PC1_fcn(pca_density_1)
+max_densities_PC1_2 <- max_densities_PC1_fcn(pca_density_2)
+```
+
+```{r}
+density_plot_PC1 <- function(df, densities) {
+  ggplot(df, aes(x = PC1, colour = Treatment, fill = Treatment)) +
+  geom_density(alpha = 0.2) +
+
+  geom_vline(
+    data = densities, 
+    aes(xintercept = peak_x, color = Treatment), 
+    linetype = "dashed", 
+    linewidth = 0.8, 
+    show.legend = FALSE
+  ) +
+        
+    scale_color_manual(values = color_list) +
+    scale_fill_manual(values = color_list) +
+  theme_minimal() +
+    xlim(PC1_min, PC1_max) +
+  labs(x = "Principal Component 1 (PC1)", y = "Density") 
+}
+
+density_PC1_1 <- density_plot_PC1(pca_density_1, max_densities_PC1_1)
+density_PC1_2 <- density_plot_PC1(pca_density_2, max_densities_PC1_2)
+
+density_plot_PC1 <- density_PC1_1 / density_PC1_2
+density_plot_PC1
+```
+
+PC2
+
+```{r}
+max_densities_PC2_fcn <- function(df) {
+    df %>%
+  group_by(Treatment) %>%
+  summarize(
+    peak_x = {
+      d <- density(PC2)
+      d$x[which.max(d$y)]
+    }
+  )
+}
+
+max_densities_PC2_1 <- max_densities_PC2_fcn(pca_density_1)
+max_densities_PC2_2 <- max_densities_PC2_fcn(pca_density_2)
+```
+
+```{r}
+density_plot_PC2 <- function(df, densities) {
+  ggplot(df, aes(y = PC2, colour = Treatment, fill = Treatment)) +
+    geom_density(alpha = 0.2) +
+    geom_hline(
+      data = densities, 
+      aes(yintercept = peak_x, color = Treatment), 
+      linetype = "dashed", 
+      linewidth = 0.8, 
+      show.legend = FALSE
+    ) +
+    
+    scale_color_manual(values = color_list) +
+    scale_fill_manual(values = color_list) +
+    theme_minimal() +
+        theme(legend.position="none") +
+    ylim(PC2_min, PC2_max) +
+    labs(x = "Density", y = "Principal Component 1 (PC2)") 
+        
+}
+
+density_PC2_1 <- density_plot_PC2(pca_density_1, max_densities_PC2_1)
+density_PC2_2 <- density_plot_PC2(pca_density_2, max_densities_PC2_2)
+
+density_plot_PC2_combined <- density_PC2_1 / density_PC2_2
+density_plot_PC2_combined
+```
+
+Summary of densities 
+
+```{r}
+print(max_densities_PC1_1$Treatment)
+round(max_densities_PC1_1$peak_x, digits = 2)
+
+print(max_densities_PC1_2$Treatment)
+round(max_densities_PC1_2$peak_x, digits = 2)
+```
+
+```{r}
+print(max_densities_PC2_1$Treatment)
+round(max_densities_PC2_1$peak_x, digits = 2)
+
+print(max_densities_PC2_2$Treatment)
+round(max_densities_PC2_2$peak_x, digits = 2)
+```
+
+## Add density plots to PCA
+
+```{r}
+left_column <- (density_PC1_1 / density_PC1_2) / PCA.plot +
+    plot_layout(heights = c(1, 1, 2),
+                widths = c(1, 1, 1))
+
+bottom_column <- PCA.plot + (density_PC2_1 + density_PC2_2) 
+    plot_layout(heights = c(1, 1, 1),
+                widths = c(2, 1, 1))
+
+```
+
+# Save
+
+```{r}
+# PCA Plot
+ggsave(plot = PCA.plot,
+       filename = PCA.plot.pdf,
+       width = 11, height = 8, units = "in")
+ggsave(plot = PCA.plot,
+       filename = PCA.plot.jpg,
+       width = 11, height = 8, units = "in")
+# with labels
+ggsave(plot = PCA.plot.lab,
+       filename = PCA.plot.lab.pdf,
+       width = 30, height = 30, units = "in")
+ggsave(plot = PCA.plot.lab,
+       filename = PCA.plot.lab.jpg,
+       width = 30, height = 30, units = "in")
+```
+
+```{r}
+#Correlation tables
+write.csv(x = cor_table.df, file = cor_table.df.csv)
+write.csv(cor_table.df.raw, cor_table.df.raw.csv)
+```
+
+```{r}
+# Density plots
+ggsave(filename = "output/01_PCA/pca_density_PC1.pdf", plot = left_column, 
+       width = 6, height = 8, units = "in")
+
+ggsave(filename = "output/01_PCA/pca_density_PC2.pdf", plot = bottom_column, 
+       width = 11, height = 4.5, units = "in")
+```
+
+
