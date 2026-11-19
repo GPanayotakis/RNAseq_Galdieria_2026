@@ -1,0 +1,813 @@
+---
+title: "04_lineplots"
+author: "Gabby Panayotakis"
+date: "2026-11-19"
+output: html_document
+---
+# Plotting genes
+
+This script will take your WGCNA modules and plot them for (1) Galdieria sulphuraria 5572, the lab culture, and (2) Galdieria sulphuraria 5587, the Lemonade Creek YNP culture
+
+- [Prepare environment](#prepare-environment)
+- [Set variables](#set-variables)
+- [Load data](#load-data)
+- [Prepare data](#prepare-data)
+- [Plot 5572 module genes](#plot-5572-module-genes)
+- [Plot lem creek module genes](#plot-lem-creek-module-genes)
+- [Compare distributions](#compare-distributions)
+- [Save](#save)
+
+# Prepare environment
+```{r, warning=FALSE}
+rm(list = ls())
+library(rtracklayer)
+library(tidyverse)
+library(ggrepel)
+library(genefilter)
+library(ComplexHeatmap)
+library(writexl)
+```
+
+# Set variables
+
+```{r variables}
+#INPUT FILES
+gcount.5572.file <- "data/salmon.tpm.tsv" #TPM
+gcount.lem.file <- "data/lemonade.salmon.tpm.tsv"
+
+annot.5572.file <- "data/Gsulp_5572.GO.tsv"
+annot.lem.file <- "data/Gsulp_YNP5587_annot.tsv"
+
+rbh.5572.file <- "data/BLAST_5572_fasta_against_lem_db.txt"
+rbh.lem.file <- "data/BLAST_lem_fasta_against_5572_db.txt"
+
+genes.file <- "data/genes_of_interest.csv"
+```
+
+# Load data
+
+```{r}
+#Gene expression matrix
+gcount.5572 <- read.csv(gcount.5572.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")
+head(gcount.5572)
+backup.gcount.5572 <- gcount.5572
+
+gcount.lem <- read.csv(gcount.lem.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")
+head(gcount.lem)
+gcount.lem <- gcount.lem[grepl("Gsulp_YNP5587", gcount.lem$Name),]
+backup.gcount.lem <- gcount.lem
+```
+
+```{r}
+#annotation file
+annot.5572 <- as.data.frame(read.csv(annot.5572.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")) # Read in file
+backup.annot.5572 <- annot.5572
+
+annot.lem <- as.data.frame(read.csv(annot.lem.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")) # Read in file
+backup.annot.lem <- annot.lem
+```
+
+```{r}
+#WGCNA modules
+genes.info <- read.csv(genes.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM")
+head(genes.info)
+backup.genes.info <- genes.info
+```
+
+```{r}
+#reciprocal best hit files
+rbh.5572 <- read.table(rbh.5572.file, header = TRUE, sep = "\t")
+head(rbh.5572)
+backup.rbh.5572 <- rbh.5572
+
+rbh.lem <- read.table(rbh.lem.file, header = TRUE, sep = "\t")
+head(rbh.lem)
+backup.rbh.lem <- rbh.lem
+```
+
+# Prepare data
+
+## Cleanup 
+
+### Gcount 
+```{r}
+#5572
+gcount.5572 <- gcount.5572 %>%
+  replace(is.na(.), 0) %>% # Replace missing values with zero
+  round() # Round
+gcount.5572$Gene_name <- rownames(gcount.5572)
+nrow(gcount.5572)
+```
+
+```{r}
+#Lem
+rownames(gcount.lem) <- gcount.lem$Name
+gcount.lem <- gcount.lem %>%
+    dplyr::select(-Name)
+gcount.lem <- gcount.lem %>%
+  replace(is.na(.), 0) %>%
+  round()
+gcount.lem$Gene_name <- rownames(gcount.lem)
+nrow(gcount.lem)
+```
+
+### Annotation file
+```{r}
+annot.5572 <- annot.5572 %>%
+    dplyr::filter(str_detect(Sequence.Name.Long, "03_Gsulp_5572"))
+annot.5572$Gene_name <- gsub("Gsulp5572_", "Gsulp_5572-", annot.5572$Sequence.Name)
+
+annot.lem <- annot.lem %>%
+    dplyr::filter(str_detect(X.query, "Gsulp_YNP5587")) %>%
+    dplyr::rename(Gene_name = X.query)
+```
+
+### RBH files
+```{r}
+rbh.5572 <- rbh.5572 %>%
+    dplyr::mutate(Query_alga = "Gsulp5572_")
+rbh.lem <- rbh.lem %>%
+    dplyr::mutate(Query_alga = "GsulpYNP55871_")
+```
+
+### Genes file
+
+```{r}
+genes.info$Gene_name <- genes.info$Gene_name_long
+```
+
+## Plotting theme
+
+```{r}
+plotting_theme <- theme(
+        panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         panel.grid.major = element_line(color = "grey", size = 0.25, linetype = 1),
+         panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill="white"),
+         legend.box.background = element_rect(fill="white"),
+         axis.title = element_text(size = 12, color = "black"),
+         axis.title.x = element_text(margin = margin(t = 15)),
+         axis.title.y = element_text(margin = margin(r = 15)),
+         axis.text.x = element_text(color = "black", 
+                                    size = 12,
+                                    margin = margin(t = 15),
+                                    angle = 45, 
+                                    hjust = 1),
+         axis.text.y = element_text(color = "black", 
+                                    size = 12,
+                                    margin = margin(r = 15)),
+         axis.line = element_line(size = .5, colour = "black"),
+         axis.ticks.length  = unit(0.3, "cm"),
+         axis.ticks = element_line(color = "black")
+    )
+```
+
+# Plot 5572 pathway genes
+
+## Prepare 5572 gcount dataframe 
+
+### Filter for pathway genes
+```{r}
+gcount.5572.path <- gcount.5572 %>%
+    dplyr::filter(Gene_name %in% genes.info$Gene_name_long)
+```
+
+### z-score normalize the df
+
+**Z-score function**
+
+```{r}
+z_score <- function(df) {
+   df.plotting.z <- df %>%  dplyr::select(-Gene_name)
+df.plotting.z <- as.data.frame(t(df.plotting.z))
+df.plotting.z <- scale(df.plotting.z) #z-score norm
+df.plotting.z <- as.data.frame(t(df.plotting.z))
+df.plotting.z[is.na(df.plotting.z)] <- 0
+df.plotting.z$Gene_name <- rownames(df.plotting.z) 
+return(df.plotting.z)
+}
+```
+
+Apply z-score function
+
+```{r}
+z_score_5572.df <- z_score(gcount.5572.path)
+```
+
+### Prepare df for plotting
+
+**Plotting df function**
+
+```{r}
+make_plotting_df <- function(z_score.df) {
+#pivot the dataframe    
+   plot.df <- z_score.df %>%
+    pivot_longer(cols = -Gene_name,
+                 names_to = "Sample_id",
+                 values_to = "Gene_exp")
+#separate the Sample_id column
+plot.df <- tidyr::separate(plot.df, Sample_id, into = c("Sample_trt", "Sample_tmp", "Replicate"), sep = "_")
+#generate averages and SD
+plot.df <- plot.df %>%
+    dplyr::mutate(Group = paste(Sample_trt, Sample_tmp, Gene_name, sep = "_")) %>%
+    dplyr::group_by(Group) %>% #only want the averages across the replicates
+    dplyr::mutate(Average_expression = mean(Gene_exp)) %>% #generate averages
+    dplyr::mutate(SD = sd(Gene_exp)) %>% #standard deviation
+    dplyr::mutate(TopBar = Average_expression + SD) %>% #top error bars
+    dplyr::mutate(BottomBar = Average_expression - SD) %>% #bottom error bars
+    dplyr::filter(Replicate == "A") #only keep one replicate
+#add Sample_id column
+plot.df$Sample_id <- paste0(plot.df$Sample_trt, "_", plot.df$Sample_tmp)
+
+return(plot.df)
+}
+```
+
+Apply plotting df function
+
+```{r}
+plot.5572.df <- make_plotting_df(z_score_5572.df)
+#add pathway info
+plot.5572.df <- inner_join(plot.5572.df, genes.info, by = "Gene_name")
+```
+
+Generate summary tables
+
+```{r}
+table(plot.5572.df$Pathway)
+table(plot.5572.df$Sample_trt)
+```
+
+
+## Generate plotting df for each module
+
+**Plotting data prep 5572 function**
+
+```{r}
+plotting_prep_5572 <- function(pathway, plot.df){
+    new.df <- plot.df %>%
+    dplyr::filter(Pathway == pathway)
+}
+```
+
+Apply plotting prep fcn
+
+```{r}
+paste0("Pathways before filtering:")
+table(genes.info$Pathway)
+
+Heteroglucan.5572.df <- plotting_prep_5572("Heteroglucan", plot.5572.df)
+paste0("Heteroglucan module after filtering: ", length(unique(Heteroglucan.5572.df$Gene_name)))
+
+Leloir.5572.df <- plotting_prep_5572("Leloir", plot.5572.df)
+paste0("Leloir module after filtering: ", length(unique(Leloir.5572.df$Gene_name)))
+
+Glycolysis.5572.df <- plotting_prep_5572("Glycolysis",  plot.5572.df)
+paste0("Glycolysis module after filtering: ", length(unique(Glycolysis.5572.df$Gene_name)))
+
+Trehalose.5572.df <- plotting_prep_5572("Trehalose", plot.5572.df)
+paste0("Trehalose module after filtering: ", length(unique(Trehalose.5572.df$Gene_name)))
+
+Polysaccharide.5572.df <- plotting_prep_5572("Polysaccharide", plot.5572.df)
+paste0("Polysaccharide module after filtering: ", length(unique(Polysaccharide.5572.df$Gene_name)))
+```
+
+
+**Set timepoints as factor function**
+
+```{r}
+tp_as_factor_5572 <- function(df) {
+    df$Sample_tmp <- factor(df$Sample_tmp, levels = c("TP1", "TP2", "TP3", "TP4", "TP5", "TP6", "TP7", "TP8", "TP9", "TP10", "TP11", "TP12", "TP13", "TP14"))
+return(df)
+}
+```
+
+Apply timepoints as factor fcn
+
+```{r}
+Heteroglucan.5572.df <- tp_as_factor_5572(Heteroglucan.5572.df)
+Leloir.5572.df <- tp_as_factor_5572(Leloir.5572.df)
+Trehalose.5572.df <- tp_as_factor_5572(Trehalose.5572.df)
+Glycolysis.5572.df <- tp_as_factor_5572(Glycolysis.5572.df)
+Polysaccharide.5572.df <- tp_as_factor_5572(Polysaccharide.5572.df)
+```
+
+## Generate plots
+
+```{r}
+color_list <- list(
+    Color = c("CreekBiofilm" = "green",
+                    "Soil" = "brown",
+                    "GLU2" = "#ffa500",
+                    "GLU1" = "#ffa500",
+                    "LAC1" = "#87ceeb",
+                    "LAC2" = "#87ceeb",
+                    "NONE" = "#008000"),
+    Line = c("CreekBiofilm" = "solid",
+                    "Soil" = "solid",
+                    "GLU2" = "dashed",
+                    "GLU1" = "solid",
+                    "LAC1" = "solid",
+                    "LAC2" = "dashed",
+                    "NONE" = "solid")
+)
+```
+
+**Plotting function 5572**
+
+```{r}
+plotting_fcn_5572 <- function(df) {
+    
+    df <- df %>%
+      dplyr::filter(Sample_trt %in% c("GLU1", "LAC1"))
+    
+    
+    ggplot(df, aes(x = Sample_tmp, 
+                   y = Average_expression,
+                   group = interaction(Gene_name, Sample_trt),
+                   colour = Sample_trt,
+                   linetype = Sample_trt)) +  # <-- Added linetype mapping
+    geom_line(alpha = 0.3, linewidth = 0.8) +
+    facet_grid(~Pathway + Sample_trt) +
+    scale_color_manual(values = color_list$Color) +
+    scale_linetype_manual(values = color_list$Line) +
+        
+        plotting_theme +
+    labs(title = paste0("Gene Expression Profiles: ",
+                        df$Pathway
+                        ),
+         x = expression(bold("Timepoint")),
+         y = expression(bold("Gene Expression (TPM)"))) +
+    ylim(-6, 6)
+}
+```
+
+
+Apply plotting function
+
+```{r}
+plotting.5572.df.list <- list(Heteroglucan.5572.df, Leloir.5572.df, Glycolysis.5572.df, Trehalose.5572.df, Polysaccharide.5572.df)
+plots.5572 <- lapply(plotting.5572.df.list, plotting_fcn_5572)
+print(plots.5572)
+```
+
+## lacZ only
+
+
+```{r}
+plotting_fcn_5572_lacz <- function(df) {
+    
+    df <- df %>%
+      dplyr::filter(Sample_trt %in% c("GLU1", "LAC1"))
+    
+    df <- df %>%
+        dplyr::filter(grepl("beta-galactosidase", Sequence_description))
+    
+    
+    ggplot(df, aes(x = Sample_tmp, 
+                   y = Average_expression,
+                   group = interaction(Gene_name, Sample_trt),
+                   colour = Sample_trt,
+                   linetype = Sample_trt)) +  # <-- Added linetype mapping
+    geom_line(alpha = 0.3, linewidth = 0.8) +
+    facet_grid(~Pathway + Sample_trt) +
+    scale_color_manual(values = color_list$Color) +
+    scale_linetype_manual(values = color_list$Line) +
+     plotting_theme +
+    labs(title = paste0("Gene Expression Profiles: lacZ"
+                        ),
+         x = expression(bold("Timepoint")),
+         y = expression(bold("Gene Expression (TPM)"))) +
+    ylim(-6, 6)
+}
+```
+
+Apply plotting function
+
+```{r}
+plots.5572.lacz <- plotting_fcn_5572_lacz(Heteroglucan.5572.df)
+print(plots.5572.lacz)
+```
+
+## photosynthesis genes
+
+```{r}
+annot.5572.photo <- annot.5572 %>%
+    dplyr::filter(str_detect(Sequence.Name.Long, "03_Gsulp_5572"))
+annot.5572.photo <- tidyr::separate(annot.5572.photo, Sequence.Name.Long, into = c("Col1", "Col2", "Col3", "Col4", "Col5", "Col6"), sep = "_")
+annot.5572.photo$Name <- paste("Gsulp_5572-", annot.5572.photo$Col5, sep = "")
+annot.5572.photo <- annot.5572.photo %>%
+  dplyr::mutate(Name = paste0(Name, ".1")) %>%
+  dplyr::select(Name, everything())
+rownames(annot.5572.photo) <- annot.5572.photo$Name
+```
+
+```{r}
+annot.5572.photo <- annot.5572.photo %>%
+    dplyr::filter(grepl("GO:0015979", Annotation.GO.ID, ignore.case = TRUE))
+gcount.5572.photo <- gcount.5572 %>%
+    dplyr::filter(Gene_name %in% annot.5572.photo$Name)
+```
+
+Prepare
+```{r}
+z_score_5572.photo.df <- z_score(gcount.5572.photo)
+plot.5572.photo.df <- make_plotting_df(z_score_5572.photo.df)
+photo.5572.df <- tp_as_factor_5572(plot.5572.photo.df)
+```
+
+Plot
+```{r}
+plotting_fcn_5572_photo <- function(df) {
+    
+    df <- df %>%
+      dplyr::filter(Sample_trt %in% c("GLU1", "LAC1"))
+    
+    
+    ggplot(df, aes(x = Sample_tmp, 
+                   y = Average_expression,
+                   group = interaction(Gene_name, Sample_trt),
+                   colour = Sample_trt,
+                   linetype = Sample_trt)) +  # <-- Added linetype mapping
+    geom_line(alpha = 0.3, linewidth = 0.8) +
+    facet_grid(~Sample_trt) +
+    scale_color_manual(values = color_list$Color) +
+    scale_linetype_manual(values = color_list$Line) +
+        
+        plotting_theme +
+    labs(title = paste0("Gene Expression Profiles: GO:0015979; Photosynthesis"
+                        
+                        ),
+         x = expression(bold("Timepoint")),
+         y = expression(bold("Gene Expression (TPM)"))) +
+    ylim(-6, 6)
+}
+```
+
+```{r}
+plot.5572.photo <- plotting_fcn_5572_photo(photo.5572.df)
+print(plot.5572.photo)
+```
+
+
+# Plot lem creek module genes
+
+## Find the module genes in lem creek galdieria
+
+### Keep only reciprocal hits
+
+```{r}
+rbh.5572.filt <- rbh.5572 %>%
+    dplyr::mutate(Best_hit = case_when(
+        (rbh.5572$qseqid %in% rbh.lem$sseqid) & (rbh.5572$sseqid %in% rbh.lem$qseqid) ~ "Recip_hit",
+        TRUE ~ "No_hit"
+    ))
+table(rbh.5572.filt$Best_hit)
+rbh.5572.filt <- rbh.5572.filt %>%
+    dplyr::filter(Best_hit == "Recip_hit")
+table(rbh.5572.filt$Best_hit)
+```
+
+```{r}
+rbh.lem.filt <- rbh.lem %>%
+    dplyr::mutate(Best_hit = case_when(
+        (rbh.lem$qseqid %in% rbh.5572$sseqid) & (rbh.lem$sseqid %in% rbh.5572$qseqid) ~ "Recip_hit",
+        TRUE ~ "No_hit"
+    ))
+table(rbh.lem.filt$Best_hit)
+rbh.lem.filt <- rbh.lem.filt %>%
+    dplyr::filter(Best_hit == "Recip_hit")
+table(rbh.lem.filt$Best_hit)
+```
+
+### Filter for best bitscore
+
+```{r}
+rbh.5572.filt.flipped <- rbh.5572.filt %>%
+    dplyr::rename(New_col = sseqid) %>%
+    dplyr::rename(sseqid = qseqid) %>%
+    dplyr::rename(qseqid = New_col) %>%
+    dplyr::relocate(qseqid)
+
+rbh.merged <- rbind(rbh.5572.filt.flipped, rbh.lem.filt)
+```
+
+```{r}
+rbh.merged.filt <- rbh.merged %>%
+    filter(length >= 50) %>%
+    group_by(qseqid) %>%
+    dplyr::slice_max(bitscore) %>%
+    dplyr::distinct(qseqid, .keep_all = TRUE)
+
+rbh.merged.filt <- rbh.merged.filt %>%
+    group_by(sseqid) %>%
+    dplyr::slice_max(bitscore) %>%
+    dplyr::distinct(sseqid, .keep_all = TRUE)
+length(unique(rbh.merged.filt$sseqid)) == nrow(rbh.merged.filt) #should be true
+```
+
+
+```{r}
+#make new df for downstream
+gene_match <- rbh.merged.filt %>%
+    dplyr::select(qseqid, sseqid) %>%
+    dplyr::rename(Gsulp_5572_gene = sseqid) %>%
+    dplyr::rename(Gsulp_lem_gene = qseqid)
+#fix name formatting
+gene_match$Gsulp_lem_gene <- gsub("GsulpYNP55871_", "Gsulp_YNP5587_1-", gene_match$Gsulp_lem_gene)
+gene_match$Gsulp_5572_gene <- gsub("Gsulp5572_", "Gsulp_5572-", gene_match$Gsulp_5572_gene)
+nrow(gene_match)
+```
+
+## Prepare lem gcount dataframe
+
+### Filter for module genes
+
+```{r}
+genes.info.lem <- genes.info %>%
+    dplyr::filter(Gene_name %in% gene_match$Gsulp_5572_gene) %>%
+    dplyr::mutate(Gsulp_5572_gene = Gene_name)
+gene.filt.list.lem <- inner_join(genes.info.lem, gene_match, by = "Gsulp_5572_gene")
+gcount.lem.plotting <- gcount.lem %>%
+    dplyr::mutate(Gsulp_lem_gene = Gene_name) %>%
+    dplyr::filter(Gsulp_lem_gene %in% gene.filt.list.lem$Gsulp_lem_gene) %>%
+    dplyr::select(-Gene_name, -Gsulp_lem_gene)
+
+rownames(gcount.lem.plotting) %in% gene_match$Gsulp_lem_gene #should all be true
+paste0("Pathway Gene count: ", nrow(genes.info))
+paste0("Pathway genes in lem alga: ", length(unique(rownames(gcount.lem.plotting))))
+```
+
+### Take out Creek Biofilm
+
+```{r}
+gcount.lem.plotting <- gcount.lem.plotting[, grepl("Soil", colnames(gcount.lem.plotting))]
+```
+
+
+### z-score normalize the df
+
+Apply the z-score fcn
+
+```{r}
+gcount.lem.plotting$Gene_name <- rownames(gcount.lem.plotting)
+z_score_lem <- z_score(gcount.lem.plotting)
+```
+
+### Prepare df for plotting
+
+```{r}
+#first need to turn replicates 1-4 into A-D
+colnames(z_score_lem) <- gsub("_1", "_A", colnames(z_score_lem))
+colnames(z_score_lem) <- gsub("_2", "_B", colnames(z_score_lem))
+colnames(z_score_lem) <- gsub("_3", "_C", colnames(z_score_lem))
+colnames(z_score_lem) <- gsub("_4", "_D", colnames(z_score_lem))
+```
+
+Apply plotting df function
+
+```{r}
+plot.lem.df <- make_plotting_df(z_score_lem)
+```
+
+Add back module info
+
+```{r}
+plot.lem.df$Gsulp_lem_gene <- plot.lem.df$Gene_name
+plot.lem.df <- inner_join(plot.lem.df, gene.filt.list.lem, by = "Gsulp_lem_gene")
+```
+
+Generate summary tables
+
+```{r}
+table(plot.lem.df$Pathway)
+table(plot.lem.df$Sample_trt)
+```
+
+
+## Generate plotting df for each module
+
+**Plotting data prep lem function**
+
+```{r}
+plotting_prep_lem <- function(pathway, plot.df){
+    new.df <- plot.df %>%
+    dplyr::filter(Pathway == pathway)
+}
+```
+
+Apply plotting prep fcn
+
+```{r}
+paste0("Pathway genes before filtering:")
+table(genes.info$Pathway)
+
+Heteroglucan.lem.df <- plotting_prep_lem("Heteroglucan",  plot.lem.df)
+    paste0("Heteroglucan module after filtering: ", length(unique(Heteroglucan.lem.df$Gsulp_lem_gene)))
+Leloir.lem.df <- plotting_prep_lem("Leloir", plot.lem.df)
+    paste0("Leloir module after filtering: ", length(unique(Leloir.lem.df$Gsulp_lem_gene)))
+Glycolysis.lem.df <- plotting_prep_lem("Glycolysis", plot.lem.df)
+    paste0("Glycolysis module after filtering: ", length(unique(Glycolysis.lem.df$Gsulp_lem_gene)))
+Trehalose.lem.df <- plotting_prep_lem("Trehalose", plot.lem.df)
+    paste0("Trehalose module after filtering: ", length(unique(Trehalose.lem.df$Gsulp_lem_gene)))
+Polysaccharide.lem.df <- plotting_prep_lem("Polysaccharide", plot.lem.df)
+    paste0("Polysaccharide module after filtering: ", length(unique(Polysaccharide.lem.df$Gsulp_lem_gene)))
+```
+
+**Set timepoints as factor function**
+
+```{r}
+tp_as_factor_lem <- function(df) {
+    df$Sample_tmp <- factor(df$Sample_tmp, levels = c("T1", "T2", "T3", "T4"))
+    return(df)
+}
+```
+
+Apply timepoints as factor fcn
+
+```{r}
+Heteroglucan.lem.df <- tp_as_factor_lem(Heteroglucan.lem.df)
+Leloir.lem.df <- tp_as_factor_lem(Leloir.lem.df)
+Trehalose.lem.df <- tp_as_factor_lem(Trehalose.lem.df)
+Glycolysis.lem.df <- tp_as_factor_lem(Glycolysis.lem.df)
+Polysaccharide.lem.df <- tp_as_factor_lem(Polysaccharide.lem.df)
+```
+
+## Generate plots
+
+**Plotting function lem**
+
+```{r}
+plotting_fcn_lem <- function(df) {
+    ggplot(df, aes(x = Sample_tmp, 
+                          y = Average_expression, 
+                          group = interaction(Gsulp_lem_gene, Sample_trt),
+                          colour = Sample_trt)) +
+    geom_line(alpha = 0.5) + 
+    scale_color_manual(values = color_list$Color) +
+        facet_grid(~Pathway) +
+    plotting_theme +
+    labs(title = paste0("Gene Expression Profiles: ",
+                        df$Pathway
+                        ),
+         x = expression(bold("Timepoint")),
+         y = expression(bold("Gene Expression (TPM)"))) +
+    ylim(-6, 6)
+}
+```
+
+Apply plotting function
+
+```{r}
+plotting.lem.df.list <- list(Heteroglucan.lem.df, Leloir.lem.df, Glycolysis.lem.df, Trehalose.lem.df, Polysaccharide.lem.df)
+plots.lem <- lapply(plotting.lem.df.list, plotting_fcn_lem)
+print(plots.lem)
+```
+
+
+## lacZ only
+
+
+```{r}
+plotting_fcn_lem_lacz <- function(df) {
+    
+    # df <- df %>%
+    #   dplyr::filter(Sample_trt %in% c("GLU1", "LAC1"))
+    
+    df <- df %>%
+        dplyr::filter(grepl("beta-galactosidase", Sequence_description))
+    
+    
+    ggplot(df, aes(x = Sample_tmp, 
+                   y = Average_expression,
+                   group = interaction(Gsulp_lem_gene, Sample_trt),
+                   colour = Sample_trt,
+                   linetype = Sample_trt)) +  # <-- Added linetype mapping
+    geom_line(alpha = 0.3, linewidth = 0.8) +
+    facet_grid(~Pathway) +
+    scale_color_manual(values = color_list$Color) +
+    scale_linetype_manual(values = color_list$Line) +
+    plotting_theme +
+    labs(title = paste0("Gene Expression Profiles: lacZ"
+                        ),
+         x = expression(bold("Timepoint")),
+         y = expression(bold("Gene Expression (TPM)"))) +
+    ylim(-6, 6)
+}
+```
+
+Apply plotting function
+
+```{r}
+plots.lem.lacz <- plotting_fcn_lem_lacz(Heteroglucan.lem.df)
+print(plots.lem.lacz)
+```
+
+## Photosynthesis genes
+
+
+```{r}
+annot.lem.photo <- annot.lem %>%
+    dplyr::filter(grepl("GO:0015979", GOs, ignore.case = TRUE))
+gcount.lem.photo <- gcount.lem %>%
+    dplyr::filter(Gene_name %in% annot.lem.photo$Gene_name)
+```
+
+Prepare
+```{r}
+gcount.lem.photo <- gcount.lem.photo[, grepl("Soil", colnames(gcount.lem.photo))]
+gcount.lem.photo$Gene_name <- rownames(gcount.lem.photo)
+
+z_score_lem.photo.df <- z_score(gcount.lem.photo)
+
+#first need to turn replicates 1-4 into A-D
+colnames(z_score_lem.photo.df) <- gsub("_1", "_A", colnames(z_score_lem.photo.df))
+colnames(z_score_lem.photo.df) <- gsub("_2", "_B", colnames(z_score_lem.photo.df))
+colnames(z_score_lem.photo.df) <- gsub("_3", "_C", colnames(z_score_lem.photo.df))
+colnames(z_score_lem.photo.df) <- gsub("_4", "_D", colnames(z_score_lem.photo.df))
+
+
+plot.lem.photo.df <- make_plotting_df(z_score_lem.photo.df)
+photo.lem.df <- tp_as_factor_lem(plot.lem.photo.df)
+```
+
+Plot
+```{r}
+plotting_fcn_lem_photo <- function(df) {
+   
+    ggplot(df, aes(x = Sample_tmp, 
+                   y = Average_expression,
+                   group = interaction(Gene_name, Sample_trt),
+                   colour = Sample_trt,
+                   linetype = Sample_trt)) +  # <-- Added linetype mapping
+    geom_line(alpha = 0.3, linewidth = 0.8) +
+    scale_color_manual(values = color_list$Color) +
+    scale_linetype_manual(values = color_list$Line) +
+        
+        plotting_theme +
+    labs(title = paste0("Gene Expression Profiles: GO:0015979; Photosynthesis"
+                        
+                        ),
+         x = expression(bold("Timepoint")),
+         y = expression(bold("Gene Expression (TPM)"))) +
+    ylim(-6, 6)
+}
+```
+
+```{r}
+plot.lem.photo <- plotting_fcn_lem_photo(photo.lem.df)
+print(plot.lem.photo)
+```
+
+# Save
+
+Plotting dataframes
+```{r}
+write_xlsx(
+    x = plotting.5572.df.list,
+    path = "output/04_lineplots/WGCNA_line_plots_5572_df.xlsx",
+    col_names = TRUE,
+    format_headers = TRUE
+)
+
+write_xlsx(
+    x = plotting.lem.df.list,
+    path = "output/04_lineplots/WGCNA_line_plots_lem_df.xlsx",
+    col_names = TRUE,
+    format_headers = TRUE
+)
+```
+
+Gene match csv
+```{r}
+write.csv(gene_match, "output/03_WGCNA/gene_match_5572_5587.csv")
+```
+
+
+```{r}
+pdf("output/04_lineplots/line_plots_5572.pdf", width = 12, height = 6)
+for (p in plots.5572) {
+  print(p)
+}
+dev.off()
+
+pdf("output/04_lineplots/line_plots_lem.pdf", width = 8, height = 6)
+for (p in plots.lem) {
+  print(p)
+}
+dev.off()
+```
+
+```{r}
+ggsave(plot = plots.5572.lacz, "output/04_lineplots/line_plots_5572_lacz.pdf", width = 12, height = 6)
+ggsave(plot = plots.lem.lacz, "output/04_lineplots/line_plots_lem_lacz.pdf", width = 8, height = 6)
+```
+
+```{r}
+ggsave(plot = plot.5572.photo, "output/04_lineplots/line_plots_5572_photo.pdf", width = 12, height = 6)
+ggsave(plot = plot.lem.photo, "output/04_lineplots/line_plots_lem_photo.pdf", width = 8, height = 6)
+```
+
+
+

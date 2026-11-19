@@ -1,0 +1,294 @@
+---
+title: "02_DGE"
+author: "Gabby Panayotakis"
+date: "2026-11-19"
+output: html_document
+---
+
+# Differential gene expression analysis
+
+- [Prepare environment and set variables](#prepare-environment)
+- [Load and prepare data](#load-data)
+- [Differential Expression Analysis](#differential-expression-analysis)
+- [Save](#save)
+
+
+# Prepare environment
+```{r setup, include=FALSE}
+# The following setting is important, do not omit.
+knitr::opts_chunk$set(echo = TRUE,
+                      fig.height = 8,
+                      fig.width = 12,
+                      dev = c("png", "pdf"),
+                      dpi = 1000)
+options(scipen = 999) # Prevent scientific notation
+rm(list = ls()) # Clear environment
+```
+
+
+```{r load_packages, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(DESeq2)
+library(genefilter)
+library(ComplexHeatmap)
+library(S4Vectors)
+```
+
+# Set variables
+
+```{r variables}
+#INPUT
+trtinfo.file <- "data/trtinfo.csv"
+gcount.file <- "data/salmon.numreads.tsv" #make sure its numreads, DESeq does their own normalization, so don't give it tpm
+annot.file <- "data/Gsulp_5572.GO.tsv"
+
+# Treatment condition column
+condition <- "groupName"
+# pOverA gene filtering thresholds
+#P=40% percent of the samples have counts over A=10. 
+pOverA.cutoff.P <- 0.40 # >40% of samples
+pOverA.cutoff.A <- 10  # >10 read counts
+```
+
+# Load data
+
+```{r}
+#Gene expression matrix
+gcount <- as.data.frame(read.csv(gcount.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")) 
+head(gcount[1:10], )
+backup.gcount <- gcount
+#Treatment metadata
+trtinfo <- read.csv(trtinfo.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM") 
+head(trtinfo[1:10], )
+backup.trtinfo <- trtinfo
+#Annotation file
+annot <- as.data.frame(read.csv(annot.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM"))
+backup.annot <- annot
+```
+
+# Prepare data
+
+Cleanup gcount data
+```{r}
+gcount <- gcount %>%
+  replace(is.na(.), 0) %>% # Replace missing values with zero
+  round() # Round
+```
+
+Make sure trtinfo and gcount is in the same order
+```{r}
+rownames(trtinfo) <- trtinfo$sample_id
+all(rownames(trtinfo) %in% colnames(gcount)) #should be TRUE
+gcount <- gcount[, rownames(trtinfo)] #reorder gcount to match trtinfo
+all(rownames(trtinfo) == colnames(gcount)) #should be TRUE
+```
+
+Filter gcount by your pOverA cutoffs
+```{r}
+filt <- genefilter::filterfun(pOverA(pOverA.cutoff.P,pOverA.cutoff.A))
+gfiltfe <- genefilter(gcount, filt)
+gcount.DGE <- gcount[gfiltfe,]
+dim(gcount.DGE) #should be 6006 and 148
+```
+
+Reformat annotation file
+```{r}
+annot <- annot %>%
+    dplyr::filter(str_detect(Sequence.Name.Long, "03_Gsulp_5572"))
+annot <- tidyr::separate(annot, Sequence.Name.Long, into = c("Col1", "Col2", "Col3", "Col4", "Col5", "Col6"), sep = "_")
+annot$Name <- paste("Gsulp_5572-", annot$Col5, sep = "")
+annot <- annot %>%
+  dplyr::mutate(Name = paste0(Name, ".1")) %>%
+  dplyr::select(Name, everything()) 
+rownames(annot) <- annot$Name
+```
+
+# Differential Expression Analysis
+
+**DEseq2 based on the vignette https://github.com/thelovelab/DESeq2/blob/devel/vignettes/DESeq2.Rmd**
+
+```{r}
+trtinfo.DGE <- trtinfo
+```
+
+Make your pairs to run file
+```{r}
+groupName.df <- as.data.frame(trtinfo.DGE$groupName) %>%
+    unique()
+
+new.df <- vector("list", nrow(groupName.df))
+
+for (i in 1:nrow(groupName.df)){
+new.df[[i]] <- list(data.frame(
+    col1 = groupName.df[i, ],
+    col2 = groupName.df[-i, ]
+)
+)
+}
+
+pairs2run <- dplyr::bind_rows(new.df) %>% unique()
+```
+
+```{r}
+pairs2run <- pairs2run %>%
+  # Create temporary normalized columns where the smaller value is always first
+  distinct(
+    col1_sort = pmin(col1, col2),
+    col2_sort = pmax(col1, col2),
+    .keep_all = TRUE
+  ) %>%
+  # Remove the temporary helper columns
+  select(-col1_sort, -col2_sort)
+```
+
+Remove all within treatment comparisons, keep only between treatment comparisons
+
+```{r}
+TP1.kp <- pairs2run %>%
+  dplyr::filter(
+    grepl("TP1", col1) & !grepl("TP10|TP11|TP12|TP13|TP14", col1) &
+    grepl("TP1", col2) & !grepl("TP10|TP11|TP12|TP13|TP14", col2)
+  )
+TP2.kp <- pairs2run %>% dplyr::filter((grepl("TP2", col1) & (grepl("TP2", col2))))
+TP3.kp <- pairs2run %>% dplyr::filter((grepl("TP3", col1) & (grepl("TP3", col2))))
+TP4.kp <- pairs2run %>% dplyr::filter((grepl("TP4", col1) & (grepl("TP4", col2))))
+TP5.kp <- pairs2run %>% dplyr::filter((grepl("TP5", col1) & (grepl("TP5", col2))))
+TP6.kp <- pairs2run %>% dplyr::filter((grepl("TP6", col1) & (grepl("TP6", col2))))
+TP7.kp <- pairs2run %>% dplyr::filter((grepl("TP7", col1) & (grepl("TP7", col2))))
+TP8.kp <- pairs2run %>% dplyr::filter((grepl("TP8", col1) & (grepl("TP8", col2))))
+TP9.kp <- pairs2run %>% dplyr::filter((grepl("TP9", col1) & (grepl("TP9", col2))))
+TP10.kp <- pairs2run %>% dplyr::filter((grepl("TP10", col1) & (grepl("TP10", col2))))
+TP11.kp <- pairs2run %>% dplyr::filter((grepl("TP11", col1) & (grepl("TP11", col2))))
+TP12.kp <- pairs2run %>% dplyr::filter((grepl("TP12", col1) & (grepl("TP12", col2))))
+TP13.kp <- pairs2run %>% dplyr::filter((grepl("TP13", col1) & (grepl("TP13", col2))))
+TP14.kp <- pairs2run %>% dplyr::filter((grepl("TP14", col1) & (grepl("TP14", col2))))
+```
+
+Make the dds object
+```{r}
+dds <- DESeqDataSetFromMatrix(countData = gcount.DGE,
+                              colData = trtinfo.DGE,
+                              design = ~ groupName)
+dds
+```
+
+Perform differential expression using the wald model
+```{r}
+DEGs <- DESeq(dds)
+```
+Generate results file
+
+```{r}
+results.fcn <- function(row_df) {
+  group1 <- row_df$col1
+  group2 <- row_df$col2
+
+  if (is.na(group1) || is.na(group2)) {
+    warning("Skipping row because it contains an NA value.")
+    return(NULL)
+  }
+  DESeq2::results(DEGs, contrast = c(condition, group1, group2)
+  )
+}
+```
+
+```{r}
+split_list.TP1 <- split(TP1.kp, seq_len(nrow(TP1.kp))) 
+split_list.TP2 <- split(TP2.kp, seq_len(nrow(TP2.kp))) 
+split_list.TP3 <- split(TP3.kp, seq_len(nrow(TP3.kp))) 
+split_list.TP4 <- split(TP4.kp, seq_len(nrow(TP4.kp))) 
+split_list.TP5 <- split(TP5.kp, seq_len(nrow(TP5.kp))) 
+split_list.TP6 <- split(TP6.kp, seq_len(nrow(TP6.kp))) 
+split_list.TP7 <- split(TP7.kp, seq_len(nrow(TP7.kp))) 
+split_list.TP8 <- split(TP8.kp, seq_len(nrow(TP8.kp))) 
+split_list.TP9 <- split(TP9.kp, seq_len(nrow(TP9.kp))) 
+split_list.TP10 <- split(TP10.kp, seq_len(nrow(TP10.kp))) 
+split_list.TP11 <- split(TP11.kp, seq_len(nrow(TP11.kp))) 
+split_list.TP12 <- split(TP12.kp, seq_len(nrow(TP12.kp))) 
+split_list.TP13 <- split(TP13.kp, seq_len(nrow(TP13.kp))) 
+split_list.TP14 <- split(TP14.kp, seq_len(nrow(TP14.kp))) 
+```
+
+```{r}
+results.TP1 <- lapply(split_list.TP1, results.fcn)
+results.TP2 <- lapply(split_list.TP2, results.fcn)
+results.TP3 <- lapply(split_list.TP3, results.fcn)
+results.TP4 <- lapply(split_list.TP4, results.fcn)
+results.TP5 <- lapply(split_list.TP5, results.fcn)
+results.TP6 <- lapply(split_list.TP6, results.fcn)
+results.TP7 <- lapply(split_list.TP7, results.fcn)
+results.TP8 <- lapply(split_list.TP8, results.fcn)
+results.TP9 <- lapply(split_list.TP9, results.fcn)
+results.TP10 <- lapply(split_list.TP10, results.fcn)
+results.TP11 <- lapply(split_list.TP11, results.fcn)
+results.TP12 <- lapply(split_list.TP12, results.fcn)
+results.TP13 <- lapply(split_list.TP13, results.fcn)
+results.TP14 <- lapply(split_list.TP14, results.fcn)
+```
+
+```{r}
+DEGs.df.fcn <- function(df) {
+DEGs.df <- as.data.frame(df) %>%
+    dplyr::mutate(Comparison = df@elementMetadata@listData[["description"]][2]) %>% #Genes with - log2FoldChange are higher in the denominator
+    dplyr::filter(padj < 0.05) %>%
+    dplyr::mutate(Direction = case_when(
+        log2FoldChange > 0 ~ "UP",
+        log2FoldChange < 0 ~ "DOWN"
+    ))
+#add annotation file to the DEG results
+#add Name column for joining
+DEGs.df$Name <- rownames(DEGs.df)
+#join the results and the annot dataframe
+DEGs.df.all <- inner_join(x = DEGs.df, y = annot, by = "Name")
+#cleanup dataframe
+DEGs.df.all <- DEGs.df.all %>%
+    dplyr::select(!Col1:Col6)
+rownames(DEGs.df.all) <- DEGs.df.all$Name
+#make a copy as the output file
+DEGs_output <- DEGs.df.all
+}
+```
+
+```{r}
+DEGs.TP1 <- lapply(results.TP1, DEGs.df.fcn)
+DEGs.TP2 <- lapply(results.TP2, DEGs.df.fcn)
+DEGs.TP3 <- lapply(results.TP3, DEGs.df.fcn)
+DEGs.TP4 <- lapply(results.TP4, DEGs.df.fcn)
+DEGs.TP5 <- lapply(results.TP5, DEGs.df.fcn)
+DEGs.TP6 <- lapply(results.TP6, DEGs.df.fcn)
+DEGs.TP7 <- lapply(results.TP7, DEGs.df.fcn)
+DEGs.TP8 <- lapply(results.TP8, DEGs.df.fcn)
+DEGs.TP9 <- lapply(results.TP9, DEGs.df.fcn)
+DEGs.TP10 <- lapply(results.TP10, DEGs.df.fcn)
+DEGs.TP11 <- lapply(results.TP11, DEGs.df.fcn)
+DEGs.TP12 <- lapply(results.TP12, DEGs.df.fcn)
+DEGs.TP13 <- lapply(results.TP13, DEGs.df.fcn)
+DEGs.TP14 <- lapply(results.TP14, DEGs.df.fcn)
+```
+
+## Save
+
+```{r}
+combine.rows1 <- lapply(c(DEGs.TP1, DEGs.TP2, DEGs.TP3, DEGs.TP4), bind_rows)
+combined1 <- bind_rows(combine.rows1)
+
+combine.rows2 <- lapply(c(DEGs.TP5, DEGs.TP6), bind_rows)
+combined2 <- bind_rows(combine.rows2)
+
+combine.rows3 <- lapply(c(DEGs.TP7, DEGs.TP8), bind_rows)
+combined3 <- bind_rows(combine.rows3)
+
+combine.rows4 <- lapply(c(DEGs.TP9, DEGs.TP10, DEGs.TP11, DEGs.TP12), bind_rows)
+combined4 <- bind_rows(combine.rows4)
+
+combine.rows5 <- lapply(c(DEGs.TP13, DEGs.TP14), bind_rows)
+combined5 <- bind_rows(combine.rows5)
+```
+
+```{r}
+write.csv(x = combined1, file = "output/02_DGE/DEGs1_4.csv")
+write.csv(x = combined2, file = "output/02_DGE/DEGs5_6.csv")
+write.csv(x = combined3, file = "output/02_DGE/DEGs7_8.csv")
+write.csv(x = combined4, file = "output/02_DGE/DEGs9_12.csv")
+write.csv(x = combined5, file = "output/02_DGE/DEGs13_14.csv")
+```

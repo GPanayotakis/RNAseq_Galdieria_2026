@@ -1,0 +1,196 @@
+---
+title: "03_WGCNA_enrich"
+author: "Gabby Panayotakis"
+date: "2026-11-19"
+output: html_document
+---
+
+# DEGs Functional Enrichment
+
+This script will perform functional enrichment on your selected DEGs
+
+- [Prepare environment and set variables](#prepare-environment)
+- [Load and prepare data](#load-data)
+- [Functional enrichment](#functional-enrichment)
+
+# Prepare environment
+
+```{r setUP, include=FALSE}
+# The following setting is important, do not omit.
+knitr::opts_chunk$set(echo = TRUE,
+                      fig.height = 8,
+                      fig.width = 12,
+                      dev = c("png", "pdf"),
+                      dpi = 1000)
+options(scipen = 999) # Prevent scientific notation
+rm(list = ls()) # Clear environment
+```
+
+Load packages
+```{r load_packages, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(DESeq2)
+library(genefilter)
+library(ComplexHeatmap)
+library(ggrepel)
+library(circlize)
+library(goseq)
+library(GSEABase)
+library(data.table)
+library(patchwork)
+```
+
+Set variables
+**change as needed**
+```{r}
+#input
+DEG.set.file <- "output/03_WGCNA/WGCNA.salmon.numreads.results.tsv"
+fcnl_enrich_annot.file <- "data/fcnl_enrich_annot.tsv"
+# Cutoff for significant GO and KO term p-values
+GO_enrich_pvalue.cutoff <- 0.05
+KEGG_enrich_pvalue.cutoff <- 0.05
+# Delimiter between GO and KO identifiers
+GO.annot.split <- ";"
+KO.annot.split <- ";"
+#output
+GOall.file          <- "output/03_WGCNA/fcnl_enrich/enrich_white.tsv"
+GOall.filtered.file <- "output/03_WGCNA/fcnl_enrich/enrich_white_filt.tsv"
+GO_summary.file     <- "output/03_WGCNA/fcnl_enrich/enrich_white_summary.tsv"
+```
+
+```{r}
+color_list <- list(Treatment = c("NONE" = "#008000", "GLU1" = "#ffa500", "GLU2" = "#ff0000", "LAC1" = "#87ceeb", "LAC2" = "#0000ff"))
+```
+
+# Load data
+```{r}
+DEG.set <- read.csv(DEG.set.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")
+head(DEG.set[1:10], )
+backup.DEG.set <- DEG.set
+```
+
+**change as needed**
+```{r}
+DEG.set <- DEG.set %>%
+    dplyr::filter(moduleColor == "white") %>%
+    group_by(gene_id) %>%
+    unique()
+```
+
+```{r load_annot.fcnl}
+# annot.fcnl
+annot.fcnl <- read.csv(fcnl_enrich_annot.file, header=TRUE, sep=",", fileEncoding="UTF-8-BOM")
+annot.fcnl_backUP <- annot.fcnl
+annot.fcnl <- annot.fcnl[,-1]
+annot.fcnl$gene_id <- paste0(annot.fcnl$gene_id, ".1")
+# Check we have the right column names
+headers <- c("gene_id", "GO_IDs", "KEGG_IDs", "length")
+if( all(headers %in% colnames(annot.fcnl)) ){
+  paste(paste(fcnl_enrich_annot.file, "has the required columns:", paste(headers, collapse=', ')))
+} else {
+  stop(paste(fcnl_enrich_annot.file, "is missing required columns:", paste(headers, collapse=', ')))
+}
+```
+
+# Functional enrichment
+
+Select only relevant information, then merge with available annotations
+```{r load_annotations}
+Go.ref <- subset(annot.fcnl, select= c(gene_id, length))
+Go.ref <- merge(DEG.set, Go.ref, by = "gene_id")
+Go.ref <- unique(Go.ref)
+d1 <- dim(Go.ref); print(paste("Diff. Expr. Genes - rows:",d1[[1]]," columns:",d1[[2]]," ", ":- rows should be ",nrow(DEG.set), sep=''))
+```
+
+Set ID and gene length vectors, and make a binary matrix indicating which genes are differentially expressed. **These are used as input to nullp, which calculates a Probability Weighting Function for DEGs.**
+```{r probability_weighting_function}
+# Make ID and length vectors
+IDvector <- annot.fcnl$gene_id
+lengthVector <- annot.fcnl$length
+
+# Get binary list indicating which genes are in DGE results and which are not out of all genes
+dge.genes <- as.integer(IDvector %in% Go.ref$gene_id)
+names(dge.genes) <- IDvector
+print(paste("Number of DGE genes:     ", length(dge.genes[dge.genes == 1]), sep=''))
+print(paste("Number of NON DGE genes: ", length(dge.genes[dge.genes == 0]), sep=''))
+
+# Weight vector by length of gene
+pwf <- nullp(DEgenes=dge.genes, id=IDvector, bias.data=lengthVector)
+```
+
+Prepare GO term data.frame.
+```{r prepare_GO_term_dataframe}
+# CleanUP GO terms and split multiple GO terms per line, into one GO term per line
+GO.annot <- annot.fcnl %>%
+  subset(select=c(gene_id, GO_IDs)) %>%
+  drop_na() %>% # Remove rows with missing GO terms or gene IDs
+  filter(GO_IDs!="-") %>%# Remove rows with missing values indicated by '-'
+dplyr::filter(!GO_IDs == "") # Remove rows with missing GO terms or gene IDs
+    
+splitted <- strsplit(as.character(GO.annot$GO_IDs), GO.annot.split) # Split into multiple GO ids
+GO.terms <- data.frame(v1 = rep.int(GO.annot$gene_id, sapply(splitted, length)), v2 = unlist(splitted)) # List all genes with each of their GO terms (one per row)
+colnames(GO.terms) <- c("gene_id", "GO.ID")
+
+# Cleanup single-line GO term data.frame
+GO.terms <- GO.terms %>%
+  mutate(GO.ID = gsub(" ", "", GO.ID)) %>% # Remove spaces from GO terms - in case any exist by mistake
+  mutate(GO.ID = as.character(GO.ID)) %>%
+  mutate(GO.ID = factor(GO.ID, levels=unique(GO.ID))) %>%
+  mutate(gene_id = factor(gene_id, levels=unique(gene_id))) %>%
+  unique()
+
+# Print stats
+print(paste("No rows in 'GO.terms': ", dim(GO.terms)[1], sep=''))
+print(paste("Avg GO IDs per gene: ", nrow(GO.terms) / length(unique(GO.terms$gene_id)), sep=''))
+head(GO.terms, n=10)
+GO.terms.genome <- GO.terms
+```
+
+
+Find enriched GO terms, "selection-unbiased testing for category enrichment amongst significantly expressed genes for RNA-seq data".
+```{r goseq}
+GOall <- goseq(pwf, GO.ref$gene_id, gene2cat=GO.terms, test.cats=c("GO:CC", "GO:BP", "GO:MF"), method="Wallenius", use_genes_without_cat=TRUE)
+head(GOall, n=10)
+```
+
+Find only enriched GO terms that are statistically significant at cutoff.
+```{r selected_significant_GOs}
+GOall.filtered <- GOall %>% 
+  filter(over_represented_pvalue < GO_enrich_pvalue.cutoff | under_represented_pvalue < GO_enrich_pvalue.cutoff) %>% # Filter GO enrichment results by p-value (over or under)
+  arrange(ontology, over_represented_pvalue, -numDEInCat) %>% # Reorder
+  mutate(term = factor(term, levels = unique(term))) %>% # Make 'terms' column a factor
+  mutate(dir = if_else(over_represented_pvalue < GO_enrich_pvalue.cutoff, 
+                       "Over", 
+                       if_else(under_represented_pvalue < GO_enrich_pvalue.cutoff, 
+                               "Under", 
+                               "NULL"
+                              )))
+# Print stats
+print(paste("Number GOs BEFORE sig filtering: ", nrow(GOall), sep=''))
+print(paste("Number GOs AFTER sig filtering:  ", nrow(GOall.filtered), sep=''))
+print(paste("Number GOs AFTER sig filtering OVER:  ", nrow(GOall.filtered %>% filter(over_represented_pvalue  < GO_enrich_pvalue.cutoff)), sep=''))
+print(paste("Number GOs AFTER sig filtering UNDER: ", nrow(GOall.filtered %>% filter(under_represented_pvalue < GO_enrich_pvalue.cutoff)), sep=''))
+print(paste("Number sig BP terms: ", nrow(filter(GOall.filtered, ontology=="BP")), sep=''))
+print(paste("Number sig MF terms: ", nrow(filter(GOall.filtered, ontology=="MF")), sep=''))
+print(paste("Number sig CC terms: ", nrow(filter(GOall.filtered, ontology=="CC")), sep=''))
+
+GO_summary <- c(
+  paste0("Number GOs BEFORE sig filtering: ", nrow(GOall)),
+  paste0("Number GOs AFTER sig filtering:  ", nrow(GOall.filtered)),
+  paste0("Number GOs AFTER sig filtering OVER:  ", nrow(GOall.filtered %>% filter(over_represented_pvalue < GO_enrich_pvalue.cutoff))),
+  paste0("Number GOs AFTER sig filtering UNDER: ", nrow(GOall.filtered %>% filter(under_represented_pvalue < GO_enrich_pvalue.cutoff))),
+  paste0("Number sig BP terms: ", nrow(filter(GOall.filtered, ontology=="BP"))),
+  paste0("Number sig MF terms: ", nrow(filter(GOall.filtered, ontology=="MF"))),
+  paste0("Number sig CC terms: ", nrow(filter(GOall.filtered, ontology=="CC")))
+)
+
+GO_summary <- as.data.frame(GO_summary)
+```
+
+Save for future visualization
+
+```{r}
+write.csv(GOall, file = GOall.file)
+write.csv(GOall.filtered, file = GOall.filtered.file)
+write.csv(GO_summary, file = GO_summary.file)
+```
