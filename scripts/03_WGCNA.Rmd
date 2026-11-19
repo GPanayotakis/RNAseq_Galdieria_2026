@@ -1,0 +1,771 @@
+---
+title: "03_WGCNA"
+author: "Gabby Panayotakis"
+date: "2026-11-19"
+output: 
+---
+
+# WGCNA Analysis
+
+This script is based off of Langfelder P, Horvath S (2008) WGCNA: an R package for weighted correlation network analysis. BMC Bioinformatics 2008, 9:559 ([link to paper](http://www.biomedcentral.com/1471-2105/9/559)) and Chille et al. (2021) Developmental series of gene expression clarifies maternal mRNA provisioning and maternal-to-zygotic transition in a reef-building coral. BMC Genomics, 22:815 ([link to paper](https://doi.org/10.1186/s12864-021-08114-y))
+
+<span style="color:red">**Red text**</span> indicates regions that require the user to modify.
+Regardless, the user should check over all code blocks to ensure that everything is running correctly.
+
+- [Prepare environment](#prepare-environment)
+- [Set variables](#set-variables)
+- [Load and clean data](#load-and-clean-data)
+- [Plot global gene expression](#plot-global-gene-expression)
+- [Compile WGCNA Dataset](#compile-wgcna-dataset)
+- [Network construction and consensus module detection](#network-construction-and-consensus-module-detection)
+- [Relating modules to groupName](#relating-modules-to-groupname)
+- [Gene Significance and Module Membership](#gene-significance-and-module-membership)
+- [Summary output of network analysis results](#summary-output-of-network-analysis-results)
+
+
+# Prepare environment
+
+```{r setup}
+# The following setting is important, do not omit.
+knitr::opts_chunk$set(echo = TRUE,
+                      fig.height = 8,
+                      fig.width = 12,
+                      dev = c("png", "pdf"),
+                      dpi = 1000)
+rm(list = ls()) # Clear environment
+options(stringsAsFactors = FALSE) # Set Strings to character
+
+library(tidyverse)
+library(genefilter)
+library(edgeR)
+library(RColorBrewer)
+library(WGCNA)
+library(ComplexHeatmap)
+library(plotly)
+library(flashClust)
+library(circlize)
+```
+
+
+# Set variables
+
+```{r variables}
+# Input unfiltered data
+treatmentinfo.file <- "data/trtinfo.csv"
+gcount.file <- "data/salmon.numreads.tsv"
+# Output results
+moduleTraitCor.file <- "output/03_WGCNA/WGCNA.moduleTraitCor.tsv"
+moduleTraitCor.csv.file <- "output/03_WGCNA/WGCNA.moduleTraitCor.csv"
+heatmappval.file <- "output/03_WGCNA/WGCNA.heatmmappval.tsv"
+heatmappval.csv.file <- "output/03_WGCNA/WGCNA.heatmmappval.csv"
+WGCNA_results.file      <- "output/03_WGCNA/WGCNA.salmon.numreads.results.tsv"
+WGCNA_results.csv.file  <- "output/03_WGCNA/WGCNA.salmon.numreads.results.csv"
+WGCNA_samples.file      <- "output/03_WGCNA/WGCNA.salmon.numreads.samples.tsv"
+WGCNA_samples.csv.file  <- "output/03_WGCNA/WGCNA.salmon.numreads.samples.csv"
+WGCNA_hubgenes.file     <- "output/03_WGCNA/WGCNA.hub.genes.tsv"
+WGCNA_hubgenes.csv.file     <- "output/03_WGCNA/WGCNA.hub.genes.csv"
+# pOverA gene filtering thresholds
+#  - We will only process genes with over these cutoffs.
+#  - These cutoffs are only applied after selection for just the samples that we want to test (i.e., not the whole dataset)
+pOverA.cutoff.P <- 0.4 # >40% of samples
+pOverA.cutoff.A <- 10  # >10 read counts
+
+# Column name to use for analysis of data using WGCNA
+group <- "treatment" #I changed from Group to treatment
+
+# Minimum module size - I chose 30 as it is the default value chosen by most studies using WGCNA.
+minModuleSize <- 30
+```
+
+
+
+# Load and clean data
+
+### Load the input file containing the treatment information.
+```{r load_treatmentinfo}
+treatmentinfo <- read.csv(treatmentinfo.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM") # Read in file
+head(treatmentinfo)
+
+# Check we have the right column names
+headers <- c("sample_id")
+if( all(headers %in% colnames(treatmentinfo)) ){
+  cat(paste(treatmentinfo.file, "has the required columns:", paste(headers, collapse=', ')))
+} else {
+  stop(paste(treatmentinfo.file, "is missing required columns:", paste(headers, collapse=', ')))
+}
+```
+
+### Load the input file containing the gene count matrix.
+```{r load_gcount}
+gcount <- as.data.frame(read.csv(gcount.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")) # Read in file
+
+# Check we have the right column names
+treatmentinfo$sample_id %in% colnames(gcount) #should be TRUE
+
+# Cleanup gcount data
+gcount <- gcount %>%
+  replace(is.na(.), 0) %>% # Replace missing values with zero
+  round() %>% # Round
+  select(treatmentinfo$sample_id) # Select just columns in filtered treatmentinfo file
+
+# View dataset attributes
+d <- dim(gcount); print(paste("rows:",d[[1]]," columns:",d[[2]], sep=''))
+head(gcount)[,1:3]
+```
+
+
+### Filter `gcount` to just genes with enough data across columns (exclude genes which are mostly zeros).
+```{r filter_gcount}
+# Create filter for the counts data
+filt <- filterfun(pOverA(pOverA.cutoff.P, pOverA.cutoff.A))
+gfilt <- genefilter(gcount, filt)
+# Identify genes to keep by count filter
+keep <- gcount[gfilt,]
+# Identify gene lists
+keep <- rownames(keep)
+# Gene count data filtered in PoverA, P percent of the samples have counts over A
+gcount_filt <- as.data.frame(gcount[which(rownames(gcount) %in% keep),])
+d1 <- dim(gcount);      print(paste("gcount      - rows:",d1[[1]]," columns:",d1[[2]], sep='')) # Before filtering
+d2 <- dim(gcount_filt); print(paste("gcount_filt - rows:",d2[[1]]," columns:",d2[[2]], sep='')) # After filtering
+print(paste("gcount_filt - rows:",round((d2[[1]]/d1[[1]])*100, 2),"% of original", sep='')) # After filtering
+```
+
+
+### Make DGE object.
+```{r make_DGE_object}
+DGEdat <- DGEList(counts=as.matrix(gcount_filt),
+                  samples=treatmentinfo,
+                  group=treatmentinfo[[group]])
+```
+
+## Data normalization 
+
+If the min and max norm factors are very very small <<0.5 or very very large >>2, then that indicates that you have large differences in the sizes of your libraries. This could cause issues downstream as the very small libraries will suffer from dropout and the large ones from a large number of low abundance features.
+```{r norm_data}
+DGEdat <- calcNormFactors(DGEdat)
+print(paste("MIN norm factor: ", min(DGEdat$samples$norm.factors), sep=''))
+print(paste("MAX norm factor: ", max(DGEdat$samples$norm.factors), sep=''))
+```
+
+# Plot global gene expression  
+
+Log transform the counts matrix for the next few plots.
+
+```{r log_transform}
+DGEdat.cpm <- DGEdat # Make a copy the edgeR dataset
+DGEdat.cpm$counts <- cpm(DGEdat.cpm$counts, log=TRUE, prior.count=2) # Log2 transform the copy for the next plots
+```
+
+
+## Heatmap of sample-to-sample distances
+
+```{r plot_heatmap_sample_to_sample_dist}
+gsampleDists_dev <- dist(t(DGEdat.cpm$counts)) # Calculate distance matrix
+gsampleDistMatrix_dev <- as.matrix(gsampleDists_dev) # Distance matrix
+rownames(gsampleDistMatrix_dev) <- colnames(DGEdat.cpm) # Assign row names
+colnames(gsampleDistMatrix_dev) <- NULL # Assign col names
+colors <- colorRampPalette( rev(brewer.pal(9, "Blues")) )(255) # Assign colors
+pheatmap(gsampleDistMatrix_dev, # Plot matrix
+         clustering_distance_rows=gsampleDists_dev, # Cluster rows
+         clustering_distance_cols=gsampleDists_dev, # Cluster columns
+         col=colors, # Set colors
+         fontsize = 3)
+```
+
+## Principal component plot of samples
+
+```{r plot_PCA_of_samples}
+# Calculate eigengenes and plot results
+pca <- prcomp(t(DGEdat.cpm$counts))
+pc.data <- summary(out<-prcomp(t(DGEdat.cpm$counts)))
+plot(out)
+
+# Scree plot
+var_explained = pca$sdev^2 / sum(pca$sdev^2) # Calculate total variance explained by each principal component
+qplot(c(1:20), var_explained[1:20]) + 
+  geom_line() +
+  geom_point(size=4) +
+  xlab("Principal Component") + 
+  ylab("Variance Explained") +
+  ggtitle("Scree Plot") +
+  ylim(0, 1) +
+  theme_classic()
+
+# Format data for plotting
+DGEdat_PCcor <- lapply(DGEdat.cpm$samples, as.factor)
+DGEdat_PCcor <- as_tibble(lapply(DGEdat_PCcor, as.numeric))
+DGEdat_PCcor <- as_tibble(DGEdat_PCcor)
+DGEdat_PCcor <- cbind(DGEdat.cpm$samples$lib.size, DGEdat_PCcor)
+rownames(DGEdat_PCcor) <- DGEdat.cpm$samples$sample_id
+
+# Make a data.frame containing all plotting info
+percentVar <- pca$sdev^2/sum(pca$sdev^2) # Save % variation by PC1 and PC2
+d <- data.frame(PC1 = pca$x[, 1], 
+                PC2 = pca$x[, 2],
+                group = DGEdat.cpm[["samples"]]$group,
+                #group = DGEdat.cpm$samples[[group]], BUG
+                DGEdat.cpm$samples, name = colnames(DGEdat.cpm$counts)
+              )
+
+allgenes_PCA <- ggplot(data = d, aes(x = PC1, y = PC2, colour = group)) + # NOTE: can add 'shape' to be appropriate metadata column to add extra info
+  geom_point(size = 3) + 
+  xlab(paste0("PC1: ", round(percentVar[1] * 100), "% variance")) + 
+  ylab(paste0("PC2: ", round(percentVar[2] * 100), "% variance")) + 
+  coord_fixed() +
+  theme_bw() + # Set background color
+  theme(panel.border = element_blank(), # Set border
+        panel.grid.major = element_blank(), # Set major gridlines
+        panel.grid.minor = element_blank(), # Set minor gridlines
+        axis.line = element_line(colour = "black", size = 0.6), # Set axes color
+        plot.background=element_blank(), # Set the plot background
+        axis.title = element_text(size = 14), # Axis title size
+        axis.text = element_blank()) # Axis text size and view plot
+allgenes_PCA
+ggplotly(allgenes_PCA, width = 1000, height = 1000)
+```
+
+
+# Compile WGCNA Dataset
+
+Transpose the filtered gene count matrix so that the gene IDs are rows and the sample IDs are columns.
+```{r transpose_gene_data}
+datExpr <- as.data.frame(t(DGEdat.cpm$counts))
+```
+
+
+Check for genes and samples with too many missing values with goodSamplesGenes. There shouldn't be any because we performed pre-filtering
+```{r filter_goodSamplesGenes}
+gsg = goodSamplesGenes(datExpr, verbose = 3)
+gsg$allOK # Should return TRUE if not, the R chunk below will take care of flagged data
+```
+
+
+Remove flagged samples if the allOK is FALSE
+```{r remove_failed_goodSamplesGenes}
+print(paste("Number genes before filtering: ", ncol(datExpr), sep='')) # Number genes before
+if (!gsg$allOK) # If the allOK is FALSE...
+{
+  # Optionally, print the gene and sample names that are flagged:
+  if (sum(!gsg$goodGenes)>0) {
+    printFlush(paste("Removing genes:", paste(names(datExpr)[!gsg$goodGenes], collapse = ", ")))
+  }
+  if (sum(!gsg$goodSamples)>0) {
+    printFlush(paste("Removing samples:", paste(rownames(datExpr)[!gsg$goodSamples], collapse = ", ")))
+  }
+  # Remove the offending genes and samples from the data:
+  datExpr = datExpr[gsg$goodSamples, gsg$goodGenes]
+}
+print(paste("Number genes after filtering:  ", ncol(datExpr), sep='')) # Number genes after
+```
+
+## Cluster the samples to look for obvious outliers
+
+<span style="color:red">**Look for outliers by examining the following dendrogram.**</span>
+```{r plot_outlier_dendrogram}
+sampleTree = hclust(dist(datExpr), method = "average");
+# Plot the sample tree: Open a graphic output window of size 12 by 8 inches
+# The user should change the dimensions if the window is too large or too small.
+plot(sampleTree, 
+     main="Sample clustering to detect outliers", 
+     sub="",
+     xlab="",
+     cex=0.5, # Tip label size
+     cex.lab=1.5,
+     cex.axis=1.5,
+     cex.main=2)
+```
+
+
+<span style="color:red">**Exclude selected samples.**</span>
+We will exclude `GLU2_TP7_B`, `LAC2_TP5_B`, and `GLU2_TP10_C` because they appear to be outliers on the dendrogram.
+
+```{r remove_outliers_1}
+print(paste("Number samples before outlier removal: ", nrow(datExpr), sep='')) # Number samples before
+```
+
+Remove outliers
+
+```{r remove_outliers_2}
+row_names_df_to_remove<-c("GLU2_TP7_B", "LAC2_TP5_B", "GLU2_TP10_C") # Picked from above plot
+datExpr <- (datExpr[!(row.names(datExpr) %in% row_names_df_to_remove),])
+treatmentinfo <- (treatmentinfo[!(treatmentinfo$sample_id %in% row_names_df_to_remove),])
+
+print(paste("Number samples after outlier removal:  ", nrow(datExpr), sep='')) # Number samples after
+```
+
+# Network construction and consensus module detection
+
+### Choosing a soft-thresholding power: Analysis of network topology β
+
+The soft thresholding power (β) is the number to which the co-expression similarity is raised to calculate adjacency. The function pickSoftThreshold performs a network topology analysis. The user chooses a set of candidate powers, however the default parameters are suitable values.
+```{r pick_soft_threshold}
+# Choose a set of soft-thresholding powers
+powers <- c(seq(from = 1, to=20, by=0.5)) # Create a string of numbers from 1 through 10, increasing my 0.5 incraments
+
+# Call the network topology analysis function
+sft <-pickSoftThreshold(datExpr, powerVector = powers, verbose = 5)
+
+# Plot the results.
+sizeGrWindow(9, 5)
+par(mfrow = c(1,2));
+cex1 = 0.9;
+# Scale-free topology fit index as a function of the soft-thresholding power
+plot(sft$fitIndices[,1], -sign(sft$fitIndices[,3])*sft$fitIndices[,2],
+     xlab="Soft Threshold (power)",
+     ylab="Scale Free Topology Model Fit,signed R^2",
+     type="n",
+     main = paste("Scale independence")
+    )
+text(sft$fitIndices[,1], -sign(sft$fitIndices[,3])*sft$fitIndices[,2],
+    labels=powers,
+    cex=cex1,
+    col="red"
+  )
+# This line corresponds to using an R^2 cut-off
+abline(h=0.8,col="red")
+# Mean connectivity as a function of the soft-thresholding power
+plot(sft$fitIndices[,1], sft$fitIndices[,5],
+    xlab="Soft Threshold (power)",
+    ylab="Mean Connectivity",
+    type="n",
+    main = paste("Mean connectivity"))
+text(sft$fitIndices[,1], sft$fitIndices[,5],
+     labels=powers,
+     cex=cex1,
+     col="red"
+    )
+```
+<span style="color:red">**Select best soft power threshold using the above plot.**</span> Ideally, it should be the point right before where the points plateau (if such an obvious feature exists). When picking a soft power, Langfelder and Horvath recommended a minimum R^2 of 0.8 (red line in plot; look at the `SFT.R.sq` column in the table above). If your plateau is above this point, then your data has a good level of uniformity and you should get robust modules.
+
+Sometimes your data doesn't look great in the plot and it is hard to pick a soft power threshold. In this case try and pick the soft power that looks most like it is just before the plateau, no matter how hard that might be, and irrespective of how far from the R^2 0.8 cutoff it is. This might require adjusting the powers tested by the `powers` variable - you can focus on a narrow window of values (from 1->20 to 6->10) and use a smaller step size (from 0.5 to 0.1) to help you narrow down on the best value.
+```{r set_softPower}
+softPower <- 14
+```
+
+**Step-by-step network construction and module detection** 
+
+## Co-expression adjacency and topological overlap matrix similarity
+
+The next few steps may need to be executed on a supercomputer if the dataset is too large for your machine.
+If so, uncomment the code below to export the required data objects to a file, copy the file to your larger machine (i.e., HPC server), and them load them back into R on the larger machine. 
+```{r save_load_WGCNA_RData_start}
+# Save data (on local machine)
+#save(datExpr, file = "2a-WGCNA.RData")
+
+# Load data (on server)
+#adjTOM <- load(file="2a-WGCNA.RData")
+```
+
+
+Co-expression similarity and adjacency, using the soft power threshold saved in `softPower` and translate the adjacency into topological overlap matrix to calculate the corresponding dissimilarity. I will use a **signed network**: https://peterlangfelder.com/2018/11/25/__trashed/
+```{r coexpr_and_adjacency}
+adjacency <- adjacency(datExpr, power=softPower, type="signed") # Calculate adjacency
+TOM <- TOMsimilarity(adjacency, TOMType = "signed") # Translate adjacency into topological overlap matrix
+dissTOM <- 1-TOM # Calculate dissimilarity in TOM
+```
+
+
+## Clustering using TOM
+
+Form distance matrix.
+```{r cluster_dissTOM}
+geneTree <- flashClust(as.dist(dissTOM), method="average")
+```
+
+We will now plot a dendrogram of genes. Each leaf corresponds to a gene, branches grouping together densely are interconnected, highly co-expressed genes.
+```{r plot_coexpressed_genes}
+plot(geneTree, xlab="", sub="", main="Gene Clustering on TOM-based dissimilarity", labels= FALSE, hang=0.04)
+```
+
+## Module identification using dynamicTreeCut
+
+Module identification is essentially cutting the branches off the tree in the dendrogram above. We like large modules, so we set the **minimum module size** (`minModuleSize` at the top of script) relatively high. 30 is a good starting point.
+Module 0 is reserved for unassigned genes. The other modules will be listed largest to smallest.
+```{r module_identification}
+dynamicMods <- cutreeDynamic(dendro = geneTree,
+                             distM = dissTOM,
+                             deepSplit = 2,
+                             pamRespectsDendro = FALSE,
+                             minClusterSize = minModuleSize
+                            )
+table(dynamicMods) # List modules and respective sizes
+```
+
+
+Save results and reload on local machine if needed.
+```{r save_load_WGCNA_RData_end}
+# Save data (on server)
+#save(dynamicMods, geneTree, file = "2a-WGCNA.dyMod_geneTree.RData")
+
+# Load data (on local machine)
+#dyMod_geneTree <- load(file = "2a-WGCNA.dyMod_geneTree.RData")
+```
+
+
+### Plot the module assignment under the gene dendrogram.
+```{r plot_coexpressed_genes_color_modules}
+dynamicColors <- labels2colors(dynamicMods) # Convert numeric labels into colors
+table(dynamicColors)
+
+plotDendroAndColors(geneTree, dynamicColors, "Dynamic Tree Cut", dendroLabels = FALSE, hang = 0.03, addGuide = TRUE, guideHang = 0.05, main = "Gene dendrogram and module colors")
+```
+
+
+### Merge modules whose expression profiles are very similar or choose not to merge
+
+Plot module similarity based on eigengene value.
+```{r plot_eigengene_value_similarity}
+# Calculate eigengenes
+MEList = moduleEigengenes(datExpr, colors = dynamicColors, softPower = softPower)
+MEs = MEList$eigengenes
+
+# Calculate dissimilarity of module eigengenes
+MEDiss = 1-cor(MEs)
+
+# Cluster again and plot the results
+METree = flashClust(as.dist(MEDiss), method = "average")
+
+plot(METree, main = "Clustering of module eigengenes", xlab = "", sub = "")
+print(paste("Number of clustered modules: ", ncol(MEs), sep=''))
+```
+
+
+# Relating modules to groupName
+
+## Quantifying module–trait associations
+
+Prepare trait data. Data has to be numeric, so we will substitute `group` for numeric values.
+
+```{r make_wide_treatment_dataframe}
+treatmentinfo$num <- c("1")
+allTraits <- as.data.frame(pivot_wider(treatmentinfo, names_from = !!rlang::sym(group), values_from = num, id_cols = sample_id))
+allTraits[is.na(allTraits)] <- c("0")
+datTraits <- allTraits %>% column_to_rownames("sample_id")
+```
+
+Define numbers of genes and samples.
+```{r get_num_genes_and_samples}
+nGenes = ncol(datExpr)
+nSamples = nrow(datExpr)
+```
+
+Correlations of traits with eigengenes.
+```{r correlate_traits_with_eigengenes}
+moduleTraitCor = cor(MEs, datTraits, use = "p");
+moduleTraitPvalue = corPvalueStudent(moduleTraitCor, nSamples);
+Colors=sub("ME","",names(MEs))
+
+moduleTraitTree = hclust(dist(t(moduleTraitCor)), method = "average");
+plot(moduleTraitTree, main = paste("'",group,"'"," clustering based on module-trait correlation", sep=''), sub="", xlab="", cex.lab = 1.5, cex.axis = 1.5, cex.main = 2)
+```
+
+Correlations of genes with eigengenes.
+```{r correlate_genes_with_eigengenes}
+moduleGeneCor <- cor(MEs,datExpr)
+moduleGenePvalue <- corPvalueStudent(moduleGeneCor, nSamples)
+```
+
+
+## Plot module-trait associations
+
+Represent module trait correlations as a heatmap.
+```{r plot_module_trait_heatmap}
+textMatrix <- paste(signif(moduleTraitCor, 2), "\n(",signif(moduleTraitPvalue, 1), ")", sep = "")
+dim(textMatrix) <- dim(moduleTraitCor)
+head(textMatrix)
+
+labeledHeatmap(Matrix = moduleTraitCor,
+               xLabels = names(datTraits),
+               yLabels = names(MEs),
+               ySymbols = names(MEs),
+               cex.lab.y= 0.55,
+               cex.lab.x= 0.55,
+               colors = blueWhiteRed(50),
+               textMatrix = textMatrix,
+               setStdMargins = TRUE,
+               cex.text = 0.10, # Adjust the size of text inside the heatmap
+               textAdj = 0,
+               zlim = c(-1,1),
+               main = paste("Module-trait relationships")
+              )
+```
+
+## Represent module trait correlations as a `complexHeatmap`.
+
+```{r }
+heatmap.geneinfo = data.frame(
+  gene_id = names(datExpr),
+  moduleColor = dynamicColors
+) %>% dplyr::rename(module = moduleColor)
+table(heatmap.geneinfo$module)
+heatmap.gene.num <- as.data.frame(table(heatmap.geneinfo$module)) %>%
+    dplyr::rename(module = Var1) %>%
+    dplyr::rename(gene.count = Freq)
+```
+
+```{r }
+heatmap.df <- moduleTraitCor
+rownames(heatmap.df) <- gsub("ME", "", rownames(heatmap.df)) #get rid of ME for the figure
+rownames(heatmap.df) <- paste0("  ", rownames(heatmap.df)) #to give a little more space in the row boxes
+
+# Create list of p-values for eigengene correlation with specific treatments
+heatmappval <- signif(moduleTraitPvalue, 1)
+
+# Make list of heatmap row colors
+htmap.colors <- names(MEs)
+htmap.colors <- gsub("ME", "", htmap.colors)
+
+# changing the colors of the corr
+    # Create evenly spaced numeric break points between your min and max data values
+    mat_min <- min(heatmap.df, na.rm = TRUE)
+    mat_max <- max(heatmap.df, na.rm = TRUE)
+    
+    col_breaks <- seq(mat_min, mat_max, length.out = 5)
+    
+    # Map those to colors
+    heatmap_colors <- colorRamp2(
+      breaks = col_breaks, 
+      colors = c("#3F2EFF","#BEB8FF", "white", "#F77F7D", "#F0130F")
+    )
+```
+
+```{r}
+#make annotation df
+heatmap_annot <- data.frame(
+    module_color = rownames(heatmap.df),
+    gene.count = heatmap.gene.num$gene.count
+)
+#assign colors based on modules
+color.df <- heatmap_annot
+color.df$modules <- color.df$module_color
+color.vector <- setNames(color.df$module_color, color.df$modules)
+color_list <- list(module_color = color.vector)
+#row_annot
+row_annot <- rowAnnotation(
+    module_color = heatmap_annot$module_color,
+    col = color_list,
+    show_legend = FALSE,
+    gp = gpar(col = "black", lwd = 1))
+#num of genes in each set
+right_annot <- rowAnnotation(
+    gene_count = anno_text(
+        paste0("n=", as.character(heatmap_annot$gene.count)), # Convert numbers to text strings
+        location = 0.5,                         
+        just = "left",                         
+        gp = gpar(fontsize = 12), 
+        width = unit(1.5, "cm")                
+    )
+)
+```
+
+```{r plot_module_trait_complexHeatmap}
+heatmap_mods <- Heatmap(heatmap.df,
+        name = "Correlation",
+        col = heatmap_colors, 
+        column_title = "Module-Trait Eigengene Correlation",
+        #ROWS
+        left_annotation = row_annot,
+        row_names_gp = gpar(fontsize = 12, border = TRUE),
+        row_names_side = "left",
+        row_dend_side = "left",
+        row_dend_width = unit(0.75, "in"),
+        height = unit(11, "in"),
+        cluster_rows = METree,
+        row_split = 46,
+        row_gap = unit(0, "mm"), 
+        border = TRUE,
+        right_annotation = right_annot,
+        #COLUMNS
+        column_names_side = "top", 
+        column_names_rot = 0, 
+        column_names_centered = TRUE,
+        column_names_gp = gpar(fontsize = 12, fontface = "bold"),
+        width = unit(4, "in"),
+        column_order = 1:ncol(heatmap.df),
+        column_dend_reorder = TRUE,
+        cluster_columns = hclust(dist(t(heatmap.df)), method = "average"),
+        column_split = 5,
+        column_gap = unit(3, "mm"),
+        column_dend_height = unit(0.25, "in"),
+       #pvalue bolding
+cell_fun = function(j, i, x, y, w, h, col) {
+    val <- heatmappval[i, j]
+    
+    # Conditional formatting: use scientific notation if below 1e-3, 
+    # otherwise round to 3 decimals and drop trailing zeros
+    if (val < 1e-3) {
+        p_val_str <- formatC(val, format = "e", digits = 1)
+    } else {
+        p_val_str <- as.character(round(val, 3)) 
+    }
+    
+    # Bolding logic for significance
+    if(val <= 0.05) {
+        grid.text(p_val_str, x, y, gp = gpar(fontsize = 12, fontface = "bold"))
+    } else {
+        grid.text(p_val_str, x, y, gp = gpar(fontsize = 12, fontface = "plain"))
+    }
+}
+
+) 
+draw(heatmap_mods)
+```
+
+Save heatmap
+```{r}
+# Save high-quality PDF
+path_to_folder <- "output/03_WGCNA"
+
+pdf(file.path(path_to_folder, "WGCNA_mod_trait_heatmap.pdf"), width = 9, height = 13)
+draw(heatmap_mods)
+dev.off()
+
+# For presentations, use PNG with high DPI
+png(file.path(path_to_folder, "WGCNA_mod_trait_heatmap.jpg"), 
+    width = 9, height = 13, units = "in", res = 300)
+draw(heatmap_mods)
+dev.off()
+```
+
+
+# Gene Significance and Module Membership
+
+We quantify associations of individual genes with groupName by defining Gene Significance GS as the absolute value of the correlation between the gene and the trait in `group`. For each module, we also define a quantitative measure of module membership MM as the correlation of the module eigengene and the gene expression profile. 
+
+Define variable weight containing the weight column of datTrait.
+```{r extract_trait_of_interest}
+trait <- as.data.frame(as.numeric(as.factor(treatmentinfo[[group]]))) 
+names(trait) = "group"
+```
+
+Colors of the modules.
+```{r get_module_colors}
+modNames <- substring(names(MEs), 3)
+
+geneModuleMembership <- as.data.frame(cor(datExpr, MEs, use = "p"))
+MMPvalue <- as.data.frame(corPvalueStudent(as.matrix(geneModuleMembership), nSamples))
+
+names(geneModuleMembership) <- paste("MM", modNames, sep="")
+names(MMPvalue) <- paste("p.MM", modNames, sep="")
+
+geneTraitSignificance <- as.data.frame(cor(datExpr, trait, use = "p"))
+GSPvalue <- as.data.frame(corPvalueStudent(as.matrix(geneTraitSignificance), nSamples))
+
+names(geneTraitSignificance) <- paste("GS.", names(trait), sep="")
+names(GSPvalue) <- paste("p.GS.", names(trait), sep="")
+```
+
+
+```{r}
+top_genes_list <- chooseTopHubInEachModule(
+    datExpr = datExpr,
+    colorh = dynamicColors,
+    power = 2,
+    type = "signed"
+)
+print(top_genes_list)
+```
+
+
+# Summary output of network analysis results
+
+Create the starting data.frame.
+```{r combined_dataframe}
+geneInfo0 = data.frame(
+  gene_id = names(datExpr),
+  moduleColor = dynamicColors,
+  geneTraitSignificance,
+  GSPvalue
+)
+```
+
+Order modules by their significance for trait.
+```{r combined_dataframe_modOrder}
+modOrder = order(-abs(cor(MEs, trait, use = "p")))
+```
+
+Add module membership information in the chosen order.
+```{r add_MM_info}
+for (mod in 1:ncol(geneModuleMembership)) {
+  oldNames = names(geneInfo0)
+  geneInfo0 = data.frame(geneInfo0, 
+                         geneModuleMembership[, modOrder[mod]],
+                         MMPvalue[, modOrder[mod]]
+                        )
+  names(geneInfo0) = c(oldNames, 
+                       paste("MM.", modNames[modOrder[mod]], sep=""),
+                       paste("p.MM.", modNames[modOrder[mod]], sep="")
+                      )
+}
+```
+
+Order the genes in the geneInfo variable first by module color, then by geneTraitSignificance.
+```{r combined_dataframe_geneOrder}
+geneOrder = order(geneInfo0$moduleColor, -abs(geneInfo0[[paste("p.GS.", names(trait), sep="")]]));
+geneInfo = geneInfo0[geneOrder, ]
+head(geneInfo)
+```
+
+Show and save geneInfo as a TSV and CSV
+```{r write_WGCNA_module_results}
+dim(geneInfo)
+head(geneInfo)
+
+write.table(geneInfo, file=WGCNA_results.file, sep='\t', quote=F, row.names=F)
+write.table(geneInfo, file=WGCNA_results.csv.file, sep=',', quote=F, row.names=F)
+write.table(treatmentinfo, file=WGCNA_samples.file, sep='\t', quote=F, row.names=F)
+write.table(treatmentinfo, file=WGCNA_samples.csv.file, sep=',', quote=F, row.names=F)
+write.table(top_genes_list, file=WGCNA_hubgenes.file, sep = "\t", quote = F, row.names = T)
+write.table(top_genes_list, file=WGCNA_hubgenes.csv.file, sep = ",", quote = F, row.names = T)
+```
+
+Save moduleTraitCor and heatmappval from the heatmaps
+```{r}
+write.table(moduleTraitCor, file=moduleTraitCor.file, sep='\t', quote=F, row.names=T)
+write.table(moduleTraitCor, file=moduleTraitCor.csv.file, sep=',', quote=F, row.names=T)
+
+write.table(heatmappval, file=heatmappval.file, sep='\t', quote=F, row.names=T)
+write.table(heatmappval, file=heatmappval.csv.file, sep=',', quote=F, row.names=T)
+```
+
+
+Create Cytoscape network files for each module of interest
+
+**All Modules**
+```{r}
+# Select modules
+modules <-  modNames
+
+# Select module probes
+probes = names(datExpr)
+inModule = is.finite(match(dynamicColors, modules));
+modProbes = probes[inModule];
+#modGenes = geneInfo$gene_id[match(modProbes, geneInfo$Treatment)];
+# Select the corresponding Topological Overlap
+modTOM = TOM[inModule, inModule];
+dimnames(modTOM) = list(modProbes, modProbes)
+
+hist(modTOM)
+
+# Export the network into edge and node list files Cytoscape can read
+cyt1 <- exportNetworkToCytoscape(modTOM, weighted = TRUE, threshold = 0, nodeNames = modProbes, nodeAttr = dynamicColors[inModule])
+
+dim(cyt1$edgeData); dim(cyt1$nodeData)
+
+cyt <- exportNetworkToCytoscape(modTOM, weighted = TRUE, threshold = 0.2, nodeNames = modProbes, nodeAttr = dynamicColors[inModule])
+
+dim(cyt$edgeData); dim(cyt$nodeData)
+```
+
+```{r}
+write.csv(cyt$edgeData, file = "output/03_WGCNA/Cytoscape_edges.csv")
+write.csv(cyt$nodeData, file = "output/03_WGCNA/Cytoscape_nodes.csv")
+```
+
+# Session Info
+
+```{r ressionInfo}
+sessionInfo()
+```
+
+

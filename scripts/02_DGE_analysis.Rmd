@@ -1,0 +1,1212 @@
+---
+title: "02_DGE_analysis"
+author: "Gabby Panayotakis"
+date: "2026-11-19"
+output: html_document
+---
+
+# Plot DEG results
+
+- [Prepare environment and set variables](#prepare-environment)
+- [Load and prepare data](#load-data)
+- [Heatmap](#heatmap)
+- [Volcano plot](#volcano-plot)
+- [Bubble plot](#bubble-plot)
+- [Barplot](#barplot)
+- [Statistics](#statistics)
+- [Save](#save)
+
+# Prepare environment
+
+```{r setUP, include=FALSE}
+# The following setting is important, do not omit.
+knitr::opts_chunk$set(echo = TRUE,
+                      fig.height = 8,
+                      fig.width = 12,
+                      dev = c("png", "pdf"),
+                      dpi = 1000)
+options(scipen = 999) # Prevent scientific notation
+rm(list = ls()) # Clear environment
+```
+
+Load packages
+```{r load_packages, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(DESeq2)
+library(genefilter)
+library(ComplexHeatmap)
+library(grid)
+library(ggrepel)
+library(circlize)
+library(goseq)
+library(GSEABase)
+library(data.table)
+library(patchwork)
+```
+
+Set variables
+
+```{r}
+DEGs.1_4.file <-  "output/02_DGE/DEGs1_4.csv"
+DEGs.5_6.file <- "output/02_DGE/DEGs5_6.csv"
+DEGs.7_8.file <- "output/02_DGE/DEGs7_8.csv"
+DEGs.9_12.file <- "output/02_DGE/DEGs9_12.csv"
+DEGs.13_14.file <- "output/02_DGE/DEGs13_14.csv"
+trtinfo.file <- "data/trtinfo.csv"
+annot.file <- "data/Gsulp_5572.GO.tsv"
+genes.file <- "data/genes_of_interest.csv"
+#OUTPUT
+path_to_folder <- "output/02_DGE_heatmaps"
+heatmap.pdf <- "heatmap.pdf"
+heatmap.jpg <- "heatmap.jpg"
+heatmap.csv <- "output/02_DGE_heatmaps/heatmap_clusters.csv"
+```
+
+```{r}
+color_list <- list(
+    Treatment = c("NONE" = "#008000", "GLU1" = "#ffa500", "GLU2" = "#ff0000", 
+                  "LAC1" = "#87ceeb", "LAC2" = "#0000ff"),
+    Timepoint = c("TP1" = "#FAA0A0", "TP2" = "#FF10F0", "TP3" = "#BA1717",  "TP4" = "#680D0D", 
+                  "TP5" = "#AAFF00", "TP6" = "#FFEA00", "TP7" = "#008000", "TP8" = "#808000", 
+                  "TP9" = "#9797F2", "TP10" = "#4545E8", "TP11" = "#1717BA", "TP12" = "#0D0D68", 
+                  "TP13" = "#46331b", "TP14" = "#0f0b06"),
+    Replicate = c("A" = "#d9a8ff", "B" = "#9305ff", "C" = "#23003d"),
+    Direction = c("UP" = "red", "DOWN" = "blue"),
+    Plot.Color = c("NONE" = "#008000", "GLU" = "#ffa500", "LAC" = "#87ceeb")
+)
+
+```
+
+# Load data
+
+```{r}
+DEGs.1_4 <- read.csv(DEGs.1_4.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM") 
+DEGs.5_6 <- read.csv(DEGs.5_6.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM") 
+DEGs.7_8 <- read.csv(DEGs.7_8.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM") 
+DEGs.9_12 <- read.csv(DEGs.9_12.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM") 
+DEGs.13_14 <- read.csv(DEGs.13_14.file, header = TRUE, sep = ",", fileEncoding="UTF-8-BOM") 
+```
+
+```{r}
+annot <- as.data.frame(read.csv(annot.file, header = TRUE, sep = "\t", fileEncoding="UTF-8-BOM")) # Read in file
+backup.annot <- annot
+```
+
+```{r}
+trtinfo <- read.csv(trtinfo.file, header = TRUE, sep = ",", fileEncoding = "UTF-8-BOM")
+head(trtinfo[1:10], )
+backup.trtinfo <- trtinfo
+```
+
+```{r}
+genes <- read.csv(genes.file, header = TRUE, sep = ",")
+head(genes)
+```
+
+# Prepare data
+
+## Reformat annotation file
+
+```{r}
+annot <- annot %>%
+    dplyr::filter(str_detect(Sequence.Name.Long, "03_Gsulp_5572"))
+annot <- tidyr::separate(annot, Sequence.Name.Long, into = c("Col1", "Col2", "Col3", "Col4", "Col5", "Col6"), sep = "_")
+annot$Name <- paste("Gsulp_5572-", annot$Col5, sep = "")
+annot <- annot %>%
+  dplyr::mutate(Name = paste0(Name, ".1")) %>%
+  dplyr::select(Name, everything())
+rownames(annot) <- annot$Name
+```
+
+## Pathway gene sets
+
+```{r}
+genes.leloir <- genes %>% dplyr::filter(Pathway == "Leloir")
+genes.hetero <- genes %>% dplyr::filter(Pathway == "Heteroglucan")
+genes.tre <- genes %>% dplyr::filter(Pathway == "Trehalose")
+genes.glyco <- genes %>% dplyr::filter(Pathway == "Glycolysis")
+genes.poly <- genes %>% dplyr::filter(Pathway == "Polysaccharide")
+```
+
+## DEGs
+
+Clean up comparison column
+```{r}
+DEGs.1_4$Comparison <- gsub("log2 fold change (MLE): groupName ", "", DEGs.1_4$Comparison, fixed = TRUE)
+DEGs.5_6$Comparison <- gsub("log2 fold change (MLE): groupName ", "", DEGs.5_6$Comparison, fixed = TRUE)
+DEGs.7_8$Comparison <- gsub("log2 fold change (MLE): groupName ", "", DEGs.7_8$Comparison, fixed = TRUE)
+DEGs.9_12$Comparison <- gsub("log2 fold change (MLE): groupName ", "", DEGs.9_12$Comparison, fixed = TRUE)
+DEGs.13_14$Comparison <- gsub("log2 fold change (MLE): groupName ", "", DEGs.13_14$Comparison, fixed = TRUE)
+```
+
+```{r}
+length(unique(DEGs.1_4$Name))
+length(unique(DEGs.5_6$Name))
+length(unique(DEGs.7_8$Name))
+length(unique(DEGs.9_12$Name))
+length(unique(DEGs.13_14$Name))
+#how many DEGs
+max(length(unique(DEGs.1_4$Name)),
+length(unique(DEGs.5_6$Name)),
+length(unique(DEGs.7_8$Name)),
+length(unique(DEGs.9_12$Name)),
+length(unique(DEGs.13_14$Name))) / nrow(annot) * 100
+```
+
+Filter for genes of interest
+
+```{r}
+DEGs.1_4.filt <- DEGs.1_4 %>% dplyr::filter(Name %in% genes$Gene_name_long)
+DEGs.5_6.filt <- DEGs.5_6 %>% dplyr::filter(Name %in% genes$Gene_name_long)
+DEGs.7_8.filt <- DEGs.7_8 %>% dplyr::filter(Name %in% genes$Gene_name_long)
+DEGs.9_12.filt <- DEGs.9_12 %>% dplyr::filter(Name %in% genes$Gene_name_long)
+DEGs.13_14.filt <- DEGs.13_14 %>% dplyr::filter(Name %in% genes$Gene_name_long)
+```
+
+should all be < or = length of genes, should all be TRUE
+```{r}
+length(unique(DEGs.1_4.filt$Name)) < nrow(genes)
+length(unique(DEGs.5_6.filt$Name)) < nrow(genes)
+length(unique(DEGs.7_8.filt$Name)) < nrow(genes)
+length(unique(DEGs.9_12.filt$Name)) < nrow(genes)
+length(unique(DEGs.13_14.filt$Name)) < nrow(genes)
+```
+
+Add timepoint identifier column
+
+```{r}
+DEGs.1_4.filt.tp <- DEGs.1_4.filt %>%
+    dplyr::mutate(Timepoint = case_when(
+        grepl("TP1", DEGs.1_4.filt$Comparison) ~ "TP1",
+        grepl("TP2", DEGs.1_4.filt$Comparison) ~ "TP2",
+        grepl("TP3", DEGs.1_4.filt$Comparison) ~ "TP3",
+        grepl("TP4", DEGs.1_4.filt$Comparison) ~ "TP4"
+    ))
+#check
+unique(DEGs.1_4.filt.tp$Timepoint)
+```
+
+```{r}
+DEGs.5_6.filt.tp <- DEGs.5_6.filt %>%
+        dplyr::mutate(Timepoint = case_when(
+        grepl("TP5", DEGs.5_6.filt$Comparison) ~ "TP5",
+        grepl("TP6", DEGs.5_6.filt$Comparison) ~ "TP6"
+    ))
+#check
+unique(DEGs.5_6.filt.tp$Timepoint)
+```
+
+```{r}
+DEGs.7_8.filt.tp <- DEGs.7_8.filt %>%
+        dplyr::mutate(Timepoint = case_when(
+        grepl("TP7", DEGs.7_8.filt$Comparison) ~ "TP7",
+        grepl("TP8", DEGs.7_8.filt$Comparison) ~ "TP8"
+    ))
+#check
+unique(DEGs.7_8.filt.tp$Timepoint)
+```
+
+
+
+```{r}
+DEGs.9_12.filt.tp <- DEGs.9_12.filt %>%
+    dplyr::mutate(Timepoint = case_when(
+        grepl("TP9", DEGs.9_12.filt$Comparison) ~ "TP9",
+        grepl("TP10", DEGs.9_12.filt$Comparison) ~ "TP10",
+        grepl("TP11", DEGs.9_12.filt$Comparison) ~ "TP11",
+        grepl("TP12", DEGs.9_12.filt$Comparison) ~ "TP12"
+    ))
+#check
+unique(DEGs.9_12.filt.tp$Timepoint)
+```
+
+```{r}
+DEGs.13_14.filt.tp <- DEGs.13_14.filt %>%
+        dplyr::mutate(Timepoint = case_when(
+        grepl("TP13", DEGs.13_14.filt$Comparison) ~ "TP13",
+        grepl("TP14", DEGs.13_14.filt$Comparison) ~ "TP14"
+    ))
+#check
+unique(DEGs.13_14.filt.tp$Timepoint)
+```
+
+
+
+
+### Turn DEGs into a matrix for plotting
+```{r}
+matrix <- rbind(DEGs.1_4.filt.tp, DEGs.5_6.filt.tp, DEGs.7_8.filt.tp,
+                       DEGs.9_12.filt.tp, DEGs.13_14.filt.tp)
+
+matrix.filt <- matrix %>%
+    dplyr::select(Name, Comparison, log2FoldChange, padj, Timepoint)
+matrix.filt$Rows <- paste0(matrix.filt$Name, "_", matrix.filt$Comparison)
+```
+
+Filter for DEGs you want
+
+```{r}
+matrix.filt <- matrix.filt %>%
+    dplyr::filter(padj < 0.05 & padj > 0) %>%
+    dplyr::filter(abs(log2FoldChange) > 0.5)
+#log
+matrix.log <- matrix.filt %>%
+    pivot_wider(id_cols = c(Name),
+                names_from = Comparison,
+                values_from = log2FoldChange)
+
+rownames(matrix.log) <- matrix.log$Name
+matrix.log2 <- matrix.log %>% dplyr::select(-Name)
+rownames(matrix.log2) <- rownames(matrix.log)
+matrix.log2 <- as.matrix(matrix.log2)
+matrix.log2[is.na(matrix.log2)] <- 0
+#padj
+matrix.padj <- matrix.filt %>%
+    pivot_wider(id_cols = c(Name),
+                names_from = Comparison,
+                values_from = padj)
+
+rownames(matrix.padj) <- matrix.padj$Name
+matrix.padj2 <- matrix.padj %>% dplyr::select(-Name)
+rownames(matrix.padj2) <- rownames(matrix.padj)
+matrix.padj2 <- as.matrix(matrix.padj2)
+matrix.padj2[is.na(matrix.padj2)] <- 1
+matrix.padj2[matrix.padj2 > 0.05] <- 1
+```
+
+```{r}
+matrix.padj2 <- -log10(matrix.padj2)
+matrix.padj2 <- round(matrix.padj2, digits = 2)
+```
+
+
+## Reformat for plotting
+
+```{r}
+DEG.All <- rbind(DEGs.1_4.filt.tp, DEGs.13_14.filt.tp, DEGs.5_6.filt.tp,
+                 DEGs.7_8.filt.tp, DEGs.9_12.filt.tp)
+```
+
+Need to filter for comparisons you want/are useful
+
+```{r}
+DEG.All.filt <- DEG.All
+DEG.All.filt$Remove <- DEG.All.filt$Comparison
+DEG.All.filt <- tidyr::separate(DEG.All.filt, Remove, into = c("First", "Second", "Fifth"), sep = "_")
+DEG.All.filt <- tidyr::separate(DEG.All.filt, Second, into = c("Second", "Third", "Fourth"), sep = " ")
+```
+
+```{r}
+unique(DEG.All.filt$Comparison)
+```
+
+
+```{r}
+DEG.All.filt2 <- DEG.All.filt %>%
+    dplyr::mutate(Remove = case_when(
+        First == "GLU1" & Fourth == "LAC1" ~ "Keep",
+        First == "GLU2" & Fourth == "LAC2" ~ "Keep",
+        First == "NONE" & Fourth == "LAC1" ~ "Keep",
+        First == "NONE" & Fourth == "GLU1" ~ "Keep",
+        
+        First == "LAC1" & Fourth == "GLU1" ~ "Flip",
+        First == "LAC2" & Fourth == "GLU2" ~ "Flip",
+        First == "LAC1" & Fourth == "NONE" ~ "Flip",
+        First == "GLU1" & Fourth == "NONE" ~ "Flip",
+        
+        TRUE ~ "Remove"
+    ))
+unique(DEG.All.filt2$Remove)
+
+DEG.All.filt2 <- DEG.All.filt2 %>% dplyr::filter(!Remove == "Remove")
+unique(DEG.All.filt2$Remove)
+```
+
+Now, you need to flip the flips!
+
+```{r}
+DEG.All.filt3 <- DEG.All.filt2 %>%
+    dplyr::mutate(plotting.log2FC = case_when(
+        Remove == "Flip" ~ (log2FoldChange*-1),
+        TRUE ~ log2FoldChange
+    ))
+```
+
+Now, you need to reverse it all!
+
+```{r}
+DEG.All.filt4 <- DEG.All.filt3
+DEG.All.filt4$plotting.log2FC <- DEG.All.filt4$plotting.log2FC * -1
+```
+
+### Lactose Comparisons
+
+```{r}
+DEG.lactose <- DEG.All.filt4 %>%
+    dplyr::filter(grepl("LAC", DEG.All.filt4$Comparison))
+unique(DEG.lactose$Comparison)
+```
+
+Filter DEGs for pathways
+
+```{r}
+DEG.lactose.leloir <- DEG.lactose %>%
+    dplyr::filter(Name %in% genes.leloir$Gene_name_long)
+DEG.lactose.hetero <- DEG.lactose %>%
+    dplyr::filter(Name %in% genes.hetero$Gene_name_long)
+DEG.lactose.tre <- DEG.lactose %>%
+    dplyr::filter(Name %in% genes.tre$Gene_name_long)
+DEG.lactose.glyco <- DEG.lactose %>%
+    dplyr::filter(Name %in% genes.glyco$Gene_name_long)
+DEG.lactose.poly <- DEG.lactose %>%
+    dplyr::filter(Name %in% genes.poly$Gene_name_long)
+```
+
+separate into vs glu and vs NONE
+
+```{r}
+DEG.lactose.leloir.GLU <- DEG.lactose.leloir %>%
+        dplyr::filter(grepl("GLU",
+                            DEG.lactose.leloir$Comparison))
+unique(DEG.lactose.leloir.GLU$Comparison)
+
+DEG.lactose.hetero.GLU <- DEG.lactose.hetero %>%
+        dplyr::filter(grepl("GLU",
+                            DEG.lactose.hetero$Comparison))
+unique(DEG.lactose.hetero.GLU$Comparison)
+
+DEG.lactose.tre.GLU <- DEG.lactose.tre %>%
+        dplyr::filter(grepl("GLU", 
+                            DEG.lactose.tre$Comparison))
+unique(DEG.lactose.tre.GLU$Comparison)
+
+DEG.lactose.glyco.GLU <- DEG.lactose.glyco %>%
+        dplyr::filter(grepl("GLU", 
+                            DEG.lactose.glyco$Comparison))
+unique(DEG.lactose.glyco.GLU$Comparison)
+
+DEG.lactose.poly.GLU <- DEG.lactose.poly %>%
+        dplyr::filter(grepl("GLU", 
+                            DEG.lactose.poly$Comparison))
+unique(DEG.lactose.poly.GLU$Comparison)
+```
+
+```{r}
+DEG.lactose.leloir.NONE <- DEG.lactose.leloir %>%
+        dplyr::filter(grepl("NONE",
+                            DEG.lactose.leloir$Comparison))
+unique(DEG.lactose.leloir.NONE$Comparison)
+
+DEG.lactose.hetero.NONE <- DEG.lactose.hetero %>%
+        dplyr::filter(grepl("NONE",
+                            DEG.lactose.hetero$Comparison))
+unique(DEG.lactose.hetero.NONE$Comparison)
+
+DEG.lactose.tre.NONE <- DEG.lactose.tre %>%
+        dplyr::filter(grepl("NONE", 
+                            DEG.lactose.tre$Comparison))
+unique(DEG.lactose.tre.NONE$Comparison)
+
+DEG.lactose.glyco.NONE <- DEG.lactose.glyco %>%
+        dplyr::filter(grepl("NONE", 
+                            DEG.lactose.glyco$Comparison))
+unique(DEG.lactose.glyco.NONE$Comparison)
+
+DEG.lactose.poly.NONE <- DEG.lactose.poly %>%
+        dplyr::filter(grepl("NONE", 
+                            DEG.lactose.poly$Comparison))
+unique(DEG.lactose.poly.NONE$Comparison)
+```
+
+Create your plot color column
+
+```{r}
+DEG.lactose.leloir.GLU <- DEG.lactose.leloir.GLU %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "GLU",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.leloir.GLU$Plot.Color)
+
+DEG.lactose.hetero.GLU <- DEG.lactose.hetero.GLU %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "GLU",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.hetero.GLU$Plot.Color)
+
+DEG.lactose.tre.GLU <- DEG.lactose.tre.GLU %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "GLU",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.tre.GLU$Plot.Color)
+
+DEG.lactose.glyco.GLU <- DEG.lactose.glyco.GLU %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "GLU",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.glyco.GLU$Plot.Color)
+
+DEG.lactose.poly.GLU <- DEG.lactose.poly.GLU %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "GLU",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.poly.GLU$Plot.Color)
+```
+
+```{r}
+DEG.lactose.leloir.NONE <- DEG.lactose.leloir.NONE %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.leloir.NONE$Plot.Color)
+
+DEG.lactose.hetero.NONE <- DEG.lactose.hetero.NONE %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.hetero.NONE$Plot.Color)
+
+DEG.lactose.tre.NONE <- DEG.lactose.tre.NONE %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.tre.NONE$Plot.Color)
+
+DEG.lactose.glyco.NONE <- DEG.lactose.glyco.NONE %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.glyco.NONE$Plot.Color)
+
+DEG.lactose.poly.NONE <- DEG.lactose.poly.NONE %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "LAC"
+    ))
+unique(DEG.lactose.poly.NONE$Plot.Color)
+```
+
+### Glucose Comparisons
+
+```{r}
+DEG.glucose <- DEG.All.filt4 %>%
+    dplyr::filter(grepl("GLU", DEG.All.filt4$Comparison) & grepl("NONE", DEG.All.filt4$Comparison))
+unique(DEG.glucose$Comparison)
+```
+
+
+Filter DEGs for pathways
+
+```{r}
+DEG.glucose.leloir <- DEG.glucose %>%
+    dplyr::filter(Name %in% genes.leloir$Gene_name_long)
+DEG.glucose.hetero <- DEG.glucose %>%
+    dplyr::filter(Name %in% genes.hetero$Gene_name_long)
+DEG.glucose.tre <- DEG.glucose %>%
+    dplyr::filter(Name %in% genes.tre$Gene_name_long)
+DEG.glucose.glyco <- DEG.glucose %>%
+    dplyr::filter(Name %in% genes.glyco$Gene_name_long)
+DEG.glucose.poly <- DEG.glucose %>%
+    dplyr::filter(Name %in% genes.poly$Gene_name_long)
+```
+
+Create your plot color column
+
+```{r}
+DEG.glucose.leloir <- DEG.glucose.leloir %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "GLU"
+    ))
+unique(DEG.glucose.leloir$Plot.Color)
+
+DEG.glucose.hetero <- DEG.glucose.hetero %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "GLU"
+    ))
+unique(DEG.glucose.hetero$Plot.Color)
+
+DEG.glucose.tre <- DEG.glucose.tre %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "GLU"
+    ))
+unique(DEG.glucose.tre$Plot.Color)
+
+DEG.glucose.glyco <- DEG.glucose.glyco %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "GLU"
+    ))
+unique(DEG.glucose.glyco$Plot.Color)
+
+DEG.glucose.poly <- DEG.glucose.poly %>%
+    dplyr::mutate(Plot.Color = case_when(
+        plotting.log2FC < 0 ~ "NONE",
+        plotting.log2FC > 0 ~ "GLU"
+    ))
+unique(DEG.glucose.poly$Plot.Color)
+```
+
+# Heatmap
+
+```{r}
+basic_heatmap <- Heatmap(
+  matrix.log2,
+  name = "Log2FC",
+  show_row_names = FALSE,
+  show_column_names = TRUE,
+  column_names_gp = gpar(fontsize = 8),
+  column_title = "DEGs Heatmap"
+)
+
+draw(basic_heatmap)
+```
+
+# Volcano plot
+
+```{r}
+volcano.plot <- function(df) {
+      ggplot(data = df, aes(x = plotting.log2FC, 
+                            y = -log10(padj), 
+                            col = Plot.Color)) +
+  geom_point(size = 2, alpha = .5) + 
+  scale_color_manual(values = color_list$Plot.Color) + 
+  coord_cartesian(ylim = c(0, 40), xlim = c(-2, 2)) + 
+  labs(color = 'Treatment', 
+       x = expression("log"[2]*"FC"), y = expression("-log"[10]*"p-value")) + 
+  scale_x_continuous(breaks = seq(-10, 10, 2)) + # to customise the breaks in the x axis
+  ggtitle('Leloir - Glu vs Lac')  # Plot title   
+}
+```
+
+```{r}
+volc.lactose.leloir.GLU <- volcano.plot(DEG.lactose.leloir.GLU)
+volc.lactose.leloir.GLU
+volc.lactose.leloir.NONE <- volcano.plot(DEG.lactose.leloir.NONE)
+volc.lactose.leloir.NONE
+
+volc.lactose.hetero.GLU <- volcano.plot(DEG.lactose.hetero.GLU)
+volc.lactose.hetero.GLU
+volc.lactose.hetero.NONE <- volcano.plot(DEG.lactose.hetero.NONE)
+volc.lactose.hetero.NONE
+
+volc.lactose.tre.GLU <- volcano.plot(DEG.lactose.tre.GLU)
+volc.lactose.tre.GLU
+volc.lactose.tre.NONE <- volcano.plot(DEG.lactose.tre.NONE)
+volc.lactose.tre.NONE
+
+volc.lactose.glyco.GLU <- volcano.plot(DEG.lactose.glyco.GLU)
+volc.lactose.glyco.GLU
+volc.lactose.glyco.NONE <- volcano.plot(DEG.lactose.glyco.NONE)
+volc.lactose.glyco.NONE
+
+volc.lactose.poly.GLU <- volcano.plot(DEG.lactose.poly.GLU)
+volc.lactose.poly.GLU
+volc.lactose.poly.NONE <- volcano.plot(DEG.lactose.poly.NONE)
+volc.lactose.poly.NONE
+```
+
+```{r}
+volc.glucose.leloir <- volcano.plot(DEG.glucose.leloir)
+volc.glucose.leloir
+volc.glucose.hetero <- volcano.plot(DEG.glucose.hetero)
+volc.glucose.hetero
+volc.glucose.tre <- volcano.plot(DEG.glucose.tre)
+volc.glucose.tre
+volc.glucose.glyco <- volcano.plot(DEG.glucose.glyco)
+volc.glucose.glyco
+volc.glucose.poly <- volcano.plot(DEG.glucose.poly)
+volc.glucose.poly
+```
+
+
+```{r}
+volc.all <- (volc.lactose.leloir.GLU/volc.lactose.leloir.NONE/volc.glucose.leloir)|
+        (volc.lactose.hetero.GLU/volc.lactose.hetero.NONE/volc.glucose.hetero)|
+        (volc.lactose.tre.GLU/volc.lactose.tre.NONE/volc.glucose.tre) |
+        (volc.lactose.glyco.GLU/volc.lactose.glyco.NONE/volc.glucose.glyco) |
+        (volc.lactose.poly.GLU/volc.lactose.poly.NONE/volc.glucose.poly) 
+volc.all
+```
+
+# Bubble plot
+
+
+```{r}
+tp.as.factor <-  function(df) {
+    df$Timepoint <- factor(df$Timepoint, levels = c("TP1", "TP2", "TP3", "TP4", "TP5", "TP6", "TP7", "TP8", "TP9", "TP10", "TP11", "TP12", "TP13", "TP14"))
+}
+```
+
+```{r}
+bubble.plot <- function(df) {
+    ggplot(data = df, 
+           aes(x = Timepoint, 
+               size = -log10(padj),
+               y = plotting.log2FC,
+               col = Plot.Color)) +
+  geom_point(alpha = .5) + 
+  scale_color_manual(values = color_list$Plot.Color) + 
+    scale_size(limits = c(0, 140), range = c(1, 14))+
+    coord_cartesian(ylim = c(0, 12)) +
+  labs(color = 'Treatment',
+       x = expression(bold("Timepoint")),
+       y = expression(bold("log2FC"))) + 
+  ggtitle(df$Comparison[1])+
+        
+    theme(
+         panel.background = element_rect(fill='transparent'),
+         plot.background = element_rect(fill='transparent', color=NA),
+         panel.grid.major = element_line(color = "grey", size = 0.25, linetype = 1),
+         panel.grid.minor = element_blank(),
+         legend.background = element_rect(fill="white"),
+         legend.box.background = element_rect(fill="white"),
+         axis.title = element_text(size = 12, color = "black"),
+         axis.title.x = element_text(margin = margin(t = 15)),
+         axis.title.y = element_text(margin = margin(r = 15)),
+         axis.text.x = element_text(color = "black", 
+                                    size = 12,
+                                    margin = margin(t = 15),
+                                    angle = 45, 
+                                    hjust = 1),
+         axis.text.y = element_text(color = "black", 
+                                    size = 12,
+                                    margin = margin(r = 15)),
+         axis.line = element_line(size = 0, colour = "black"),
+         axis.ticks.length  = unit(0.3, "cm"),
+         axis.ticks = element_line(color = "black")
+       )
+}
+```
+
+```{r}
+DEG.lactose.leloir.GLU$Timepoint <- tp.as.factor(DEG.lactose.leloir.GLU)
+DEG.lactose.leloir.NONE$Timepoint <- tp.as.factor(DEG.lactose.leloir.NONE)
+
+DEG.lactose.hetero.GLU$Timepoint <- tp.as.factor(DEG.lactose.hetero.GLU)
+DEG.lactose.hetero.NONE$Timepoint <- tp.as.factor(DEG.lactose.hetero.NONE)
+
+DEG.lactose.tre.GLU$Timepoint <- tp.as.factor(DEG.lactose.tre.GLU)
+DEG.lactose.tre.NONE$Timepoint <- tp.as.factor(DEG.lactose.tre.NONE)
+
+DEG.lactose.glyco.GLU$Timepoint <- tp.as.factor(DEG.lactose.glyco.GLU)
+DEG.lactose.glyco.NONE$Timepoint <- tp.as.factor(DEG.lactose.glyco.NONE)
+
+DEG.lactose.poly.GLU$Timepoint <- tp.as.factor(DEG.lactose.poly.GLU)
+DEG.lactose.poly.NONE$Timepoint <- tp.as.factor(DEG.lactose.poly.NONE)
+```
+
+```{r}
+DEG.glucose.leloir$Timepoint <- tp.as.factor(DEG.glucose.leloir)
+
+DEG.glucose.hetero$Timepoint <- tp.as.factor(DEG.glucose.hetero)
+
+DEG.glucose.tre$Timepoint <- tp.as.factor(DEG.glucose.tre)
+
+DEG.glucose.glyco$Timepoint <- tp.as.factor(DEG.glucose.glyco)
+
+DEG.glucose.poly$Timepoint <- tp.as.factor(DEG.glucose.poly)
+```
+
+Make it so that everything is positive log2FC
+
+```{r}
+DEG.lactose.leloir.GLU$plotting.log2FC <- abs(DEG.lactose.leloir.GLU$plotting.log2FC)
+DEG.lactose.leloir.NONE$plotting.log2FC <- abs(DEG.lactose.leloir.NONE$plotting.log2FC)
+
+DEG.lactose.hetero.GLU$plotting.log2FC <- abs(DEG.lactose.hetero.GLU$plotting.log2FC)
+DEG.lactose.hetero.NONE$plotting.log2FC <- abs(DEG.lactose.hetero.NONE$plotting.log2FC)
+
+DEG.lactose.tre.GLU$plotting.log2FC <- abs(DEG.lactose.tre.GLU$plotting.log2FC)
+DEG.lactose.tre.NONE$plotting.log2FC <- abs(DEG.lactose.tre.NONE$plotting.log2FC)
+
+DEG.lactose.glyco.GLU$plotting.log2FC <- abs(DEG.lactose.glyco.GLU$plotting.log2FC)
+DEG.lactose.glyco.NONE$plotting.log2FC <- abs(DEG.lactose.glyco.NONE$plotting.log2FC)
+
+DEG.lactose.poly.GLU$plotting.log2FC <- abs(DEG.lactose.poly.GLU$plotting.log2FC)
+DEG.lactose.poly.NONE$plotting.log2FC <- abs(DEG.lactose.poly.NONE$plotting.log2FC)
+```
+
+
+```{r}
+bub.lactose.leloir.GLU <- bubble.plot(DEG.lactose.leloir.GLU)
+bub.lactose.leloir.GLU
+bub.lactose.leloir.NONE <- bubble.plot(DEG.lactose.leloir.NONE)
+bub.lactose.leloir.NONE
+
+bub.lactose.hetero.GLU <- bubble.plot(DEG.lactose.hetero.GLU)
+bub.lactose.hetero.GLU
+bub.lactose.hetero.NONE <- bubble.plot(DEG.lactose.hetero.NONE)
+bub.lactose.hetero.NONE
+
+bub.lactose.tre.GLU <- bubble.plot(DEG.lactose.tre.GLU)
+bub.lactose.tre.GLU
+bub.lactose.tre.NONE <- bubble.plot(DEG.lactose.tre.NONE)
+bub.lactose.tre.NONE
+
+bub.lactose.glyco.GLU <- bubble.plot(DEG.lactose.glyco.GLU)
+bub.lactose.glyco.GLU
+bub.lactose.glyco.NONE <- bubble.plot(DEG.lactose.glyco.NONE)
+bub.lactose.glyco.NONE
+
+bub.lactose.poly.GLU <- bubble.plot(DEG.lactose.poly.GLU)
+bub.lactose.poly.GLU
+bub.lactose.poly.NONE <- bubble.plot(DEG.lactose.poly.NONE)
+bub.lactose.poly.NONE
+```
+
+```{r}
+DEG.glucose.leloir$plotting.log2FC <- abs(DEG.glucose.leloir$plotting.log2FC)
+
+DEG.glucose.hetero$plotting.log2FC <- abs(DEG.glucose.hetero$plotting.log2FC)
+
+DEG.glucose.tre$plotting.log2FC <- abs(DEG.glucose.tre$plotting.log2FC)
+
+DEG.glucose.glyco$plotting.log2FC <- abs(DEG.glucose.glyco$plotting.log2FC)
+
+DEG.glucose.poly$plotting.log2FC <- abs(DEG.glucose.poly$plotting.log2FC)
+```
+
+```{r}
+bub.glucose.leloir <- bubble.plot(DEG.glucose.leloir)
+bub.glucose.leloir
+
+bub.glucose.hetero <- bubble.plot(DEG.glucose.hetero)
+bub.glucose.hetero
+
+bub.glucose.tre <- bubble.plot(DEG.glucose.tre)
+bub.glucose.tre
+
+bub.glucose.glyco <- bubble.plot(DEG.glucose.glyco)
+bub.glucose.glyco
+
+bub.glucose.poly <- bubble.plot(DEG.glucose.poly)
+bub.glucose.poly
+```
+Final bubble plot
+
+```{r}
+# bubble.all <- (bub.lactose.leloir.GLU/bub.lactose.leloir.NONE/bub.glucose.leloir) |
+#     (bub.lactose.hetero.GLU/bub.lactose.hetero.NONE/bub.glucose.hetero) |
+#     (bub.lactose.tre.GLU/bub.lactose.tre.NONE/bub.glucose.tre) |
+#         (bub.lactose.glyco.GLU/bub.lactose.glyco.NONE/bub.glucose.glyco) |
+#         (bub.lactose.poly.GLU/bub.lactose.poly.NONE/bub.glucose.poly)
+# bubble.all
+```
+
+```{r}
+#good one
+bubble.all <- 
+    (bub.lactose.hetero.GLU | bub.lactose.leloir.GLU | bub.lactose.tre.GLU | bub.lactose.glyco.GLU | bub.lactose.poly.GLU) /
+    (bub.lactose.hetero.NONE | bub.lactose.leloir.NONE | bub.lactose.tre.NONE | bub.lactose.glyco.NONE | bub.lactose.poly.NONE) /
+    (bub.glucose.hetero | bub.glucose.leloir | bub.glucose.tre | bub.glucose.glyco | bub.glucose.poly)
+bubble.all
+```
+
+# Barplot
+
+Need to place data into bins
+```{r}
+add_grouping.fcn <- function(df) {
+    df <- df %>% 
+        dplyr::mutate(grouping_bin = case_when(
+    abs(log2FoldChange) > 0 & abs(log2FoldChange) < 0.5 
+    ~ "0 - 0.5", #
+    abs(log2FoldChange) > 0.5 & abs(log2FoldChange) < 1 
+    ~ "0.5 - 1", #
+    abs(log2FoldChange) > 1 & abs(log2FoldChange) < 1.5 
+    ~ "1 - 1.5",
+    abs(log2FoldChange) > 1.5 & abs(log2FoldChange) < 2 
+    ~ "1.5 - 2",
+    abs(log2FoldChange) > 2 
+     ~ "2+",
+    ))
+    
+    df2 <- df %>%
+        dplyr::mutate(color = case_when(
+            grouping_bin == "0 - 0.5" & Plot.Color == "GLU" ~ "#C0C0C0",
+            grouping_bin == "0.5 - 1" & Plot.Color == "GLU" ~ "#FEC48A",
+            grouping_bin == "1 - 1.5" & Plot.Color == "GLU" ~ "#FFA500",
+            grouping_bin == "1.5 - 2" & Plot.Color == "GLU" ~ "#FF0000",
+            grouping_bin == "2+" & Plot.Color == "GLU" ~ "#000000",
+            
+            grouping_bin == "0 - 0.5" & Plot.Color == "NONE" ~ "#C0C0C0",
+            grouping_bin == "0.5 - 1" & Plot.Color == "NONE" ~ "#90EE90",
+            grouping_bin == "1 - 1.5" & Plot.Color == "NONE" ~ "#00FF00",
+            grouping_bin == "1.5 - 2" & Plot.Color == "NONE" ~ "#008000",
+            grouping_bin == "2+" & Plot.Color == "NONE" ~ "#000000",
+            
+            grouping_bin == "0 - 0.5" & Plot.Color == "LAC" ~ "#C0C0C0",
+            grouping_bin == "0.5 - 1" & Plot.Color == "LAC" ~ "#ADD8E6",
+            grouping_bin == "1 - 1.5" & Plot.Color == "LAC" ~ "#87CEEB",
+            grouping_bin == "1.5 - 2" & Plot.Color == "LAC" ~ "#6495ED",
+            grouping_bin == "2+" & Plot.Color == "LAC" ~ "#000000",
+
+        ))
+    
+    df3 <- df2 %>% 
+        dplyr::filter(!First == "GLU2" | Fourth == "GLU2") %>%
+        dplyr::filter(!First == "LAC2" | Fourth == "LAC2")
+    
+return(df3)
+}
+```
+
+```{r}
+processed_list <- lapply(list(DEG.lactose.hetero.GLU, DEG.lactose.hetero.NONE,
+         DEG.lactose.glyco.GLU, DEG.lactose.glyco.NONE,
+         DEG.lactose.leloir.GLU, DEG.lactose.leloir.NONE,
+         DEG.lactose.tre.GLU, DEG.lactose.tre.NONE,
+         DEG.lactose.poly.GLU, DEG.lactose.poly.NONE,
+         
+         DEG.glucose.hetero,
+         DEG.glucose.glyco,
+         DEG.glucose.leloir,
+         DEG.glucose.tre,
+         DEG.glucose.poly), add_grouping.fcn)
+```
+
+```{r}
+DEG.lactose.hetero.GLU2  <- processed_list[[1]]
+DEG.lactose.hetero.NONE2 <- processed_list[[2]]
+DEG.lactose.glyco.GLU2   <- processed_list[[3]]
+DEG.lactose.glyco.NONE2  <- processed_list[[4]]
+DEG.lactose.leloir.GLU2  <- processed_list[[5]]
+DEG.lactose.leloir.NONE2 <- processed_list[[6]]
+DEG.lactose.tre.GLU2     <- processed_list[[7]]
+DEG.lactose.tre.NONE2    <- processed_list[[8]]
+DEG.lactose.poly.GLU2    <- processed_list[[9]]
+DEG.lactose.poly.NONE2   <- processed_list[[10]]
+
+DEG.glucose.hetero2      <- processed_list[[11]]
+DEG.glucose.glyco2       <- processed_list[[12]]
+DEG.glucose.leloir2      <- processed_list[[13]]
+DEG.glucose.tre2         <- processed_list[[14]]
+DEG.glucose.poly2         <- processed_list[[15]]
+```
+
+
+```{r}
+barplot <- function(df, max){
+
+    ggplot(df, aes(fill = color, 
+                   # x = interaction(Plot.Color, Timepoint))) + 
+                   x = Timepoint)) +
+        geom_bar() +
+        
+        # Tells ggplot to use the color values directly from the column
+        scale_fill_identity(guide = "legend", name = "Treatment") +
+        
+        scale_x_discrete(
+            drop = FALSE,
+            labels = function(x) sub(".*\\.", "", x)
+        ) +
+        scale_y_continuous(limits = c(0, max + 2), 
+                           breaks = seq(0, max + 2, by = 2)) +
+        
+        geom_hline(yintercept = max, linetype = "solid", col = "red") +
+
+        labs(x = expression(bold("Timepoint")),
+             y = expression(bold("Pathway Genes"))) + 
+        ggtitle(df$Comparison[1]) +
+        
+        theme(
+            panel.background = element_rect(fill = 'transparent'),
+            plot.background = element_rect(fill = 'transparent', color = NA),
+            panel.grid.major = element_line(color = "grey", size = 0.25, linetype = 1),
+            panel.grid.minor = element_blank(),
+            legend.background = element_rect(fill = "white"),
+            legend.box.background = element_rect(fill = "white"),
+            axis.title = element_text(size = 12, color = "black"),
+            axis.title.x = element_text(margin = margin(t = 15)),
+            axis.title.y = element_text(margin = margin(r = 15)),
+            axis.text.x = element_text(color = "black", 
+                                       size = 12,
+                                       margin = margin(t = 15),
+                                       angle = 45, 
+                                       hjust = 1),
+            axis.text.y = element_text(color = "black", 
+                                       size = 12,
+                                       margin = margin(r = 15)),
+            axis.line = element_line(size = 0, colour = "black"),
+            axis.ticks.length = unit(0.3, "cm"),
+            axis.ticks = element_line(color = "black")
+        )
+}
+```
+
+
+```{r}
+DEG.lactose.hetero.GLU3 <- barplot(df = DEG.lactose.hetero.GLU2, max = nrow(genes.hetero))
+DEG.lactose.hetero.NONE3 <- barplot(df = DEG.lactose.hetero.NONE2, max = nrow(genes.hetero))
+DEG.lactose.glyco.GLU3 <- barplot(df = DEG.lactose.glyco.GLU2, max = nrow(genes.glyco))
+DEG.lactose.glyco.NONE3 <- barplot(df = DEG.lactose.glyco.NONE2, max = nrow(genes.glyco))
+DEG.lactose.leloir.GLU3 <- barplot(df = DEG.lactose.leloir.GLU2, max = nrow(genes.leloir))
+DEG.lactose.leloir.NONE3 <- barplot(df = DEG.lactose.leloir.NONE2, max = nrow(genes.leloir))
+DEG.lactose.tre.GLU3 <- barplot(df = DEG.lactose.tre.GLU2, max = nrow(genes.tre))
+DEG.lactose.tre.NONE3 <- barplot(df = DEG.lactose.tre.NONE2, max = nrow(genes.tre))
+DEG.lactose.poly.GLU3 <- barplot(df = DEG.lactose.poly.GLU2, max = nrow(genes.poly))
+DEG.lactose.poly.NONE3 <- barplot(df = DEG.lactose.poly.NONE2, max = nrow(genes.poly))
+
+DEG.glucose.hetero3 <- barplot(df = DEG.glucose.hetero2, max = nrow(genes.hetero))
+DEG.glucose.glyco3 <- barplot(df = DEG.glucose.glyco2, max = nrow(genes.glyco))
+DEG.glucose.leloir3 <- barplot(df = DEG.glucose.leloir2, max = nrow(genes.leloir))
+DEG.glucose.tre3 <- barplot(df = DEG.glucose.tre2, max = nrow(genes.tre))
+DEG.glucose.poly3 <- barplot(df = DEG.glucose.poly2, max = nrow(genes.poly))
+```
+
+
+```{r}
+#good one
+barplot.all <- 
+    (DEG.lactose.hetero.GLU3 | DEG.lactose.leloir.GLU3 | DEG.lactose.tre.GLU3 | DEG.lactose.glyco.GLU3 | DEG.lactose.poly.GLU3) /
+    (DEG.lactose.hetero.NONE3 | DEG.lactose.leloir.NONE3 | DEG.lactose.tre.NONE3 | DEG.lactose.glyco.NONE3 | DEG.lactose.poly.NONE3) /
+    (DEG.glucose.hetero3 | DEG.glucose.leloir3 | DEG.glucose.tre3 | DEG.glucose.glyco3 | DEG.glucose.poly3)
+barplot.all
+```
+
+
+
+
+
+```{r}
+DEG.lactose.hetero.GLU2  <- processed_list[[1]]
+DEG.lactose.hetero.NONE2 <- processed_list[[2]]
+DEG.lactose.glyco.GLU2   <- processed_list[[3]]
+DEG.lactose.glyco.NONE2  <- processed_list[[4]]
+DEG.lactose.leloir.GLU2  <- processed_list[[5]]
+DEG.lactose.leloir.NONE2 <- processed_list[[6]]
+DEG.lactose.tre.GLU2     <- processed_list[[7]]
+DEG.lactose.tre.NONE2    <- processed_list[[8]]
+DEG.lactose.poly.GLU2    <- processed_list[[9]]
+DEG.lactose.poly.NONE2   <- processed_list[[10]]
+
+DEG.glucose.hetero2      <- processed_list[[11]]
+DEG.glucose.glyco2       <- processed_list[[12]]
+DEG.glucose.leloir2      <- processed_list[[13]]
+DEG.glucose.tre2         <- processed_list[[14]]
+DEG.glucose.pol2         <- processed_list[[15]]
+```
+
+```{r}
+barplot <- function(df, max){
+    ggplot(df, aes(fill = grouping_bin, 
+                   x = interaction(Plot.Color, Timepoint))) + 
+        geom_bar() +
+        scale_fill_manual(values = color_list$Plot.Color) +
+        
+        # Updated scale_x_discrete to show only the timepoint in the labels
+        scale_x_discrete(
+            drop = FALSE,
+            labels = function(x) sub(".*\\.", "", x)
+        ) +
+        
+        scale_y_continuous(limits = c(0, max + 5), 
+                           breaks = seq(0, max + 5, by = 10)) +
+        
+        geom_hline(yintercept = max, linetype = "solid", col = "red") +
+        
+        labs(color = 'Treatment',
+             x = expression(bold("Timepoint")),
+             y = expression(bold("DEGs in Pathway"))) + 
+        ggtitle(df$Comparison[1]) +
+        
+        theme(
+            panel.background = element_rect(fill = 'transparent'),
+            plot.background = element_rect(fill = 'transparent', color = NA),
+            panel.grid.major = element_line(color = "grey", size = 0.25, linetype = 1),
+            panel.grid.minor = element_blank(),
+            legend.background = element_rect(fill = "white"),
+            legend.box.background = element_rect(fill = "white"),
+            axis.title = element_text(size = 12, color = "black"),
+            axis.title.x = element_text(margin = margin(t = 15)),
+            axis.title.y = element_text(margin = margin(r = 15)),
+            axis.text.x = element_text(color = "black", 
+                                       size = 12,
+                                       margin = margin(t = 15),
+                                       angle = 45, 
+                                       hjust = 1),
+            axis.text.y = element_text(color = "black", 
+                                       size = 12,
+                                       margin = margin(r = 15)),
+            axis.line = element_line(size = 0, colour = "black"),
+            axis.ticks.length = unit(0.3, "cm"),
+            axis.ticks = element_line(color = "black")
+        )
+}
+```
+
+```{r}
+barplot(df = DEG.glucose.glyco2, max = nrow(genes.glyco))
+```
+
+# Statistics
+
+most signifcant DEGs
+
+kruskal-wallis test: compares means of three or more groups
+
+```{r}
+wilcox.fcn <- function(df, metadata) {
+    results <- pairwise.wilcox.test(
+        as.numeric(df), metadata, p.adjust.method = "fdr" 
+    )
+return(results)
+}
+```
+
+```{r}
+DEG.stats <- DEG.All.filt4
+DEG.stats$stats.log2FC <- abs(DEG.stats$plotting.log2FC)
+DEG.stats$Gene_name_long <- DEG.stats$Name
+DEG.stats <- left_join(DEG.stats, genes, by = "Gene_name_long")
+
+md.list <- genes
+```
+
+Optional
+
+```{r}
+DEG.stats <- DEG.stats %>% dplyr::filter(
+    First == "GLU1" & Fourth == "LAC1" | First == "LAC1" & Fourth == "GLU1" |
+    First == "GLU2" & Fourth == "LAC2" | First == "LAC2" & Fourth == "GLU2"
+
+    # First == "GLU1" & Fourth == "NONE" | First == "NONE" & Fourth == "GLU1" |
+    # First == "GLU2" & Fourth == "NONE" | First == "NONE" & Fourth == "GLU2"    
+    
+    # First == "LAC1" & Fourth == "NONE" | First == "NONE" & Fourth == "LAC1" |
+    # First == "LAC2" & Fourth == "NONE" | First == "NONE" & Fourth == "LAC2"    
+)
+
+```
+
+
+
+```{r}
+kruskal.test(padj ~ Pathway, data = DEG.stats)
+
+pair.wilc.padj <-lapply(md.list, 
+                         wilcox.fcn, 
+                         df = DEG.stats$padj)
+pair.wilc.padj[["Pathway"]]
+```
+
+```{r}
+kruskal.test(stats.log2FC ~ Pathway, data = DEG.stats)
+
+pair.wilc.lfc <-lapply(md.list, 
+                         wilcox.fcn, 
+                         df = DEG.stats$stats.log2FC)
+pair.wilc.lfc[["Pathway"]]
+```
+
+
+
+
+```{r}
+#which pathway set has the most sig DEGs by pval
+DEG.hetero.all <- rbind(DEG.lactose.hetero.GLU, DEG.lactose.hetero.NONE, DEG.glucose.hetero)
+DEG.hetero.all.pval <- summary(-log10(DEG.hetero.all$padj)) %>% round(digits = 4);DEG.hetero.all.pval
+
+DEG.leloir.all <- rbind(DEG.lactose.leloir.GLU, DEG.lactose.leloir.NONE, DEG.glucose.leloir)
+DEG.leloir.all.pval <- summary(-log10(DEG.leloir.all$padj)) %>% round(digits = 4);DEG.leloir.all.pval
+
+DEG.tre.all <- rbind(DEG.lactose.tre.GLU, DEG.lactose.tre.NONE, DEG.glucose.tre)
+DEG.tre.all.pval <- summary(-log10(DEG.tre.all$padj)) %>% round(digits = 4);DEG.tre.all.pval
+
+DEG.glyco.all <- rbind(DEG.lactose.glyco.GLU, DEG.lactose.glyco.NONE, DEG.glucose.glyco)
+DEG.glyco.all.pval <- summary(-log10(DEG.glyco.all$padj)) %>% round(digits = 4);DEG.glyco.all.pval
+
+DEG.poly.all <- rbind(DEG.lactose.poly.GLU, DEG.lactose.poly.NONE, DEG.glucose.poly)
+DEG.poly.all.pval <- summary(-log10(DEG.poly.all$padj)) %>% round(digits = 4);DEG.poly.all.pval
+```
+
+What are these genes that are so high in heteroglucan?
+
+```{r}
+high.hetero <- DEG.hetero.all %>%
+    dplyr::filter(-log10(padj) > 57)
+
+high.glyco <- DEG.glyco.all %>%
+    dplyr::filter(-log10(padj) > 57)
+```
+
+take out TP13 and TP14
+```{r}
+#which pathway set has the most sig DEGs by pval
+DEG.hetero.exc.all <- DEG.hetero.all %>% dplyr::filter(!Timepoint %in% c("TP13", "TP14"))
+DEG.hetero.exc.all.pval <- summary(-log10(DEG.hetero.exc.all$padj)) %>% round(digits = 4);DEG.hetero.exc.all.pval
+
+DEG.leloir.exc.all <- DEG.leloir.all %>% dplyr::filter(!Timepoint %in% c("TP13", "TP14"))
+DEG.leloir.exc.all.pval <- summary(-log10(DEG.leloir.exc.all$padj)) %>% round(digits = 4);DEG.leloir.exc.all.pval
+
+DEG.glyco.exc.all <- DEG.glyco.all %>% dplyr::filter(!Timepoint %in% c("TP13", "TP14"))
+DEG.glyco.exc.all.pval <- summary(-log10(DEG.glyco.exc.all$padj)) %>% round(digits = 4);DEG.glyco.exc.all.pval
+
+DEG.poly.exc.all <- DEG.poly.all %>% dplyr::filter(!Timepoint %in% c("TP13", "TP14"))
+DEG.poly.exc.all.pval <- summary(-log10(DEG.poly.exc.all$padj)) %>% round(digits = 4);DEG.poly.exc.all.pval
+
+DEG.tre.exc.all <- DEG.tre.all %>% dplyr::filter(!Timepoint %in% c("TP13", "TP14"))
+DEG.tre.exc.all.pval <- summary(-log10(DEG.tre.exc.all$padj)) %>% round(digits = 4);DEG.tre.exc.all.pval
+```
+
+```{r}
+high.hetero <- DEG.hetero.exc.all %>%
+    dplyr::filter(-log10(padj) > 57)
+```
+
+highest log2FC
+
+```{r}
+DEG.hetero.all.lfc <- summary(DEG.hetero.all$plotting.log2FC) %>% round(digits = 4);DEG.hetero.all.lfc
+
+DEG.leloir.all.lfc <- summary(DEG.leloir.all$plotting.log2FC) %>% round(digits = 4);DEG.leloir.all.lfc
+
+DEG.glyco.all.lfc <- summary(DEG.glyco.all$plotting.log2FC) %>% round(digits = 4);DEG.glyco.all.lfc
+
+DEG.poly.all.lfc <- summary(DEG.poly.all$plotting.log2FC) %>% round(digits = 4);DEG.poly.all.lfc
+
+DEG.tre.all.lfc <- summary(DEG.tre.all$plotting.log2FC) %>% round(digits = 4);DEG.tre.all.lfc
+```
+
+```{r}
+high.hetero.lfc <- DEG.hetero.all %>%
+    dplyr::filter(plotting.log2FC > 3.52)
+
+high.glyco.lfc <- DEG.glyco.all %>%
+    dplyr::filter(plotting.log2FC > 2.12)
+```
+
+```{r}
+DEG.hetero.exc.all.lfc <- summary(DEG.hetero.exc.all$plotting.log2FC) %>% round(digits = 4);DEG.hetero.exc.all.lfc
+
+DEG.leloir.exc.all.lfc <- summary(DEG.leloir.exc.all$plotting.log2FC) %>% round(digits = 4);DEG.leloir.exc.all.lfc
+
+DEG.glyco.exc.all.lfc <- summary(DEG.glyco.exc.all$plotting.log2FC) %>% round(digits = 4);DEG.glyco.exc.all.lfc
+
+DEG.poly.exc.all.lfc <- summary(DEG.poly.exc.all$plotting.log2FC) %>% round(digits = 4);DEG.poly.exc.all.lfc
+
+DEG.tre.exc.all.lfc <- summary(DEG.tre.exc.all$plotting.log2FC) %>% round(digits = 4);DEG.tre.exc.all.lfc
+```
+
+# Save
+
+```{r}
+# ggsave(plot = barplot.all,
+#        filename = "output/02_DGE_barplot/barplot.all.pdf",
+#        units = "in",width = 40, height = 20)
+# ggsave(plot = barplot.all,
+#        filename = "output/02_DGE_barplot/barplot.all.jpg",
+#        units = "in",width = 40, height = 20)
+```
+

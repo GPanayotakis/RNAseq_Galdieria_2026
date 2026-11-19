@@ -1,0 +1,138 @@
+"X","category","over_represented_pvalue","under_represented_pvalue","numDEInCat","numInCat","term","ontology","dir","Identifier","proportion"
+"1",1,"GO:0006526",0.000250622096054883,0.999994991446619,3,8,"arginine biosynthetic process","BP","Over","brown4",4.6875
+"2",2,"GO:0001946",0.00255967188420793,1,2,2,"lymphangiogenesis","BP","Over","brown4",3.125
+"3",3,"GO:0021610",0.00255967188420793,1,2,2,"facial nerve morphogenesis","BP","Over","brown4",3.125
+"4",4,"GO:0021615",0.00255967188420793,1,2,2,"glossopharyngeal nerve morphogenesis","BP","Over","brown4",3.125
+"5",5,"GO:0021636",0.00255967188420793,1,2,2,"trigeminal nerve morphogenesis","BP","Over","brown4",3.125
+"6",6,"GO:0021644",0.00255967188420793,1,2,2,"vagus nerve morphogenesis","BP","Over","brown4",3.125
+"7",7,"GO:0030947",0.00255967188420793,1,2,2,"regulation of vascular endothelial growth factor receptor signaling pathway","BP","Over","brown4",3.125
+"8",8,"GO:1900746",0.00255967188420793,1,2,2,"regulation of vascular endothelial growth factor signaling pathway","BP","Over","brown4",3.125
+"9",9,"GO:0006265",0.00333443636056214,0.999926622728866,2,9,"DNA topological change","BP","Over","brown4",3.125
+"10",10,"GO:0000050",0.00349960050825252,0.999960530443972,2,3,"urea cycle","BP","Over","brown4",3.125
+"11",11,"GO:0008593",0.00364909157523475,0.999957941374415,2,3,"regulation of Notch signaling pathway","BP","Over","brown4",3.125
+"12",12,"GO:0060041",0.00425018817818264,0.999925359592609,2,4,"retina development in camera-type eye","BP","Over","brown4",3.125
+"13",13,"GO:0048812",0.00429756621586618,0.999946070123056,2,3,"neuron projection morphogenesis","BP","Over","brown4",3.125
+"14",14,"GO:0006207",0.00495461549166235,0.999890825000386,2,5,"'de novo' pyrimidine nucleobase biosynthetic process","BP","Over","brown4",3.125
+"15",15,"GO:0006221",0.00502035485492871,0.999878950831589,2,6,"pyrimidine nucleotide biosynthetic process","BP","Over","brown4",3.125
+"16",17,"GO:0042254",0.00946540926444716,0.999599924875791,2,21,"ribosome biogenesis","BP","Over","brown4",3.125
+"17",19,"GO:0006397",0.00952567993990134,0.999603444744313,2,17,"mRNA processing","BP","Over","brown4",3.125
+"18",23,"GO:0006541",0.0135934377457837,0.999355345049401,2,11,"glutamine metabolic process","BP","Over","brown4",3.125
+"19",33,"GO:0005737",0.0170784216307772,0.996322969557832,5,276,"cytoplasm","CC","Over","brown4",7.8125
+"20",35,"GO:0004088",0.0000551365379138561,1,3,3,"carbamoyl-phosphate synthase (glutamine-hydrolyzing) activity","MF","Over","brown4",4.6875
+"21",36,"GO:0070008",0.000104819583414645,1,2,2,"serine-type exopeptidase activity","MF","Over","brown4",3.125
+"22",37,"GO:0003917",0.000675534417186392,0.999995371555201,2,4,"DNA topoisomerase type I (single strand cut, ATP-independent) activity","MF","Over","brown4",3.125
+"23",38,"GO:0004070",0.00255967188420793,1,2,2,"aspartate carbamoyltransferase activity","MF","Over","brown4",3.125
+"24",39,"GO:0004087",0.00255967188420793,1,2,2,"carbamoyl-phosphate synthase (ammonia) activity","MF","Over","brown4",3.125
+"25",40,"GO:0004151",0.00350760735376393,0.999960393217793,2,3,"dihydroorotase activity","MF","Over","brown4",3.125
+"26",42,"GO:0043168",0.00701698341451746,0.999839992104535,2,4,"anion binding","MF","Over","brown4",3.125
+"27",43,"GO:0004252",0.0104076768296982,0.999534690524083,2,23,"serine-type endopeptidase activity","MF","Over","brown4",3.125
+"28",44,"GO:0000166",0.0111543868025963,0.99887495555858,3,50,"nucleotide binding","MF","Over","brown4",4.6875
+"29",55,"GO:0016021",0.990307290620089,0.0409084140133041,2,1184,"membrane",NA,"Under","brown4",3.125
+"30",1,"GO:0045944",0.000418708348366774,0.999988717309425,3,10,"positive regulation of transcription by RNA polymerase II","BP","Over","darkorange",7.14285714285714
+"31",2,"GO:0016226",0.00151053612661851,0.999932096752943,3,13,"iron-sulfur cluster assembly","BP","Over","darkorange",7.14285714285714
+"32",3,"GO:0043066",0.00418551804622518,0.999900076981394,2,7,"negative regulation of apoptotic process","BP","Over","darkorange",4.76190476190476
+"33",5,"GO:0045892",0.0101905336056301,0.99957913599271,2,10,"negative regulation of DNA-templated transcription","BP","Over","darkorange",4.76190476190476
+"34",6,"GO:0007034",0.0147437389031797,0.999276202814331,2,9,"vacuolar transport","BP","Over","darkorange",4.76190476190476
+"35",7,"GO:0006099",0.017113550069603,0.998973962302009,2,24,"tricarboxylic acid cycle","BP","Over","darkorange",4.76190476190476
+"36",13,"GO:0006413",0.0263209381665673,0.996191549336633,3,51,"translational initiation","BP","Over","darkorange",7.14285714285714
+"37",40,"GO:0006260",0.0414881799592889,0.995945583121433,2,31,"DNA replication","BP","Over","darkorange",4.76190476190476
+"38",42,"GO:0005654",0.00067540343270852,0.999955036669107,4,24,"nucleoplasm","CC","Over","darkorange",9.52380952380952
+"39",43,"GO:0000786",0.0014235750353574,0.999945736550043,3,8,"nucleosome","CC","Over","darkorange",7.14285714285714
+"40",47,"GO:0048471",0.0272867371738296,0.998069146276584,2,11,"perinuclear region of cytoplasm","CC","Over","darkorange",4.76190476190476
+"41",52,"GO:0005681",0.0354251318346373,0.996951646605121,2,17,"spliceosomal complex","CC","Over","darkorange",4.76190476190476
+"42",58,"GO:0003700",0.00204847427101602,0.999805440855816,4,45,"DNA-binding transcription factor activity","MF","Over","darkorange",9.52380952380952
+"43",61,"GO:0008134",0.00288040945745974,0.999950547548115,2,5,"transcription factor binding","MF","Over","darkorange",4.76190476190476
+"44",62,"GO:0046982",0.00335123319296315,0.999653736467127,4,24,"protein heterodimerization activity","MF","Over","darkorange",9.52380952380952
+"45",69,"GO:0051536",0.0265307965215481,0.998018503118344,2,20,"iron-sulfur cluster binding","MF","Over","darkorange",4.76190476190476
+"46",77,"GO:0003735",1,0.0179642720636501,0,135,"structural constituent of ribosome","MF","Under","darkorange",0
+"47",1,"GO:0015979",0,1,9,47,"photosynthesis","BP","Over","lightcyan1",5.0561797752809
+"48",2,"GO:0036068",0.00000175130594325698,0.999999996812544,3,4,"light-independent chlorophyll biosynthetic process","BP","Over","lightcyan1",1.68539325842697
+"49",3,"GO:0006412",0.0000182946898588154,0.999998788837334,6,131,"translation","BP","Over","lightcyan1",3.37078651685393
+"50",4,"GO:2001295",0.000136018410756915,0.999999703720833,2,3,"malonyl-CoA biosynthetic process","BP","Over","lightcyan1",1.12359550561798
+"51",5,"GO:0019685",0.000209386927623892,0.999999433153013,2,3,"photosynthesis, dark reaction","BP","Over","lightcyan1",1.12359550561798
+"52",6,"GO:0006351",0.000841522607674145,0.999968162351343,3,19,"DNA-templated transcription","BP","Over","lightcyan1",1.68539325842697
+"53",7,"GO:0009772",0.00101208128622311,0.999988549463854,2,7,"photosynthetic electron transport in photosystem II","BP","Over","lightcyan1",1.12359550561798
+"54",8,"GO:0022900",0.00230066540608509,0.999867217005059,3,48,"electron transport chain","BP","Over","lightcyan1",1.68539325842697
+"55",10,"GO:0006629",0.00861376634113628,0.999656758140545,2,17,"lipid metabolic process","BP","Over","lightcyan1",1.12359550561798
+"56",15,"GO:0006633",0.0182835977664692,0.998878027568735,2,28,"fatty acid biosynthetic process","BP","Over","lightcyan1",1.12359550561798
+"57",30,"GO:0009099",0.0345945267799998,0.999526007582581,1,5,"valine biosynthetic process","BP","Over","lightcyan1",0.561797752808989
+"58",33,"GO:0009097",0.0424995852024797,0.999252715333684,1,6,"isoleucine biosynthetic process","BP","Over","lightcyan1",0.561797752808989
+"59",36,"GO:0009507",0,1,18,131,"chloroplast","CC","Over","lightcyan1",10.1123595505618
+"60",37,"GO:0009535",0,1,12,74,"chloroplast thylakoid membrane","CC","Over","lightcyan1",6.74157303370786
+"61",38,"GO:0009536",0.00000001511945042138,0.999999999738248,6,31,"plastid","CC","Over","lightcyan1",3.37078651685393
+"62",39,"GO:0009522",0.00000321475895424983,0.999999986099073,3,7,"photosystem I","CC","Over","lightcyan1",1.68539325842697
+"63",40,"GO:0009523",0.0000475302163222893,0.999999379461063,3,12,"photosystem II","CC","Over","lightcyan1",1.68539325842697
+"64",41,"GO:0009570",0.0000492298355694586,0.999996153660316,6,87,"chloroplast stroma","CC","Over","lightcyan1",3.37078651685393
+"65",42,"GO:0009317",0.000297184474986539,0.999998643875629,2,4,"acetyl-CoA carboxylase complex","CC","Over","lightcyan1",1.12359550561798
+"66",43,"GO:0015935",0.00134912061384132,0.999980713757398,2,10,"small ribosomal subunit","CC","Over","lightcyan1",1.12359550561798
+"67",44,"GO:0030089",0.002048849890359,0.999961815639265,2,14,"phycobilisome","CC","Over","lightcyan1",1.12359550561798
+"68",45,"GO:0005840",0.00598444791475179,0.999505572977864,3,85,"ribosome","CC","Over","lightcyan1",1.68539325842697
+"69",50,"GO:0009941",0.0423850938106558,0.995826845095516,2,47,"chloroplast envelope","CC","Over","lightcyan1",1.12359550561798
+"70",51,"GO:0016168",0.00000813831750798519,0.999999838497765,4,21,"chlorophyll binding","MF","Over","lightcyan1",2.24719101123596
+"71",52,"GO:0003735",0.0000178029167490578,0.999998826228176,6,135,"structural constituent of ribosome","MF","Over","lightcyan1",3.37078651685393
+"72",53,"GO:0019843",0.000019732567970439,0.999999480713626,4,34,"rRNA binding","MF","Over","lightcyan1",2.24719101123596
+"73",54,"GO:0051539",0.0000558734943953466,0.99999808568077,4,32,"4 iron, 4 sulfur cluster binding","MF","Over","lightcyan1",2.24719101123596
+"74",55,"GO:0005524",0.0000994495950429154,0.999977892021257,14,539,"ATP binding","MF","Over","lightcyan1",7.86516853932584
+"75",56,"GO:0016743",0.000136018410756915,0.999999703720833,2,3,"carboxyl- or carbamoyltransferase activity","MF","Over","lightcyan1",1.12359550561798
+"76",57,"GO:0016636",0.000209386927623892,0.999999433153013,2,3,"oxidoreductase activity, acting on the CH-CH group of donors, iron-sulfur protein as acceptor","MF","Over","lightcyan1",1.12359550561798
+"77",58,"GO:0016730",0.000209386927623892,0.999999433153013,2,3,"oxidoreductase activity, acting on iron-sulfur proteins as donors","MF","Over","lightcyan1",1.12359550561798
+"78",59,"GO:0000287",0.000460777466880976,0.999971740138537,4,47,"magnesium ion binding","MF","Over","lightcyan1",2.24719101123596
+"79",60,"GO:0045156",0.00101208128622311,0.999988549463854,2,7,"electron transporter, transferring electrons within the cyclic electron transport pathway of photosynthesis activity","MF","Over","lightcyan1",1.12359550561798
+"80",61,"GO:0003989",0.00111235261767096,0.999987495547921,2,6,"acetyl-CoA carboxylase activity","MF","Over","lightcyan1",1.12359550561798
+"81",62,"GO:0009055",0.00140117935922567,0.999932469310663,3,42,"electron transfer activity","MF","Over","lightcyan1",1.68539325842697
+"82",63,"GO:0003899",0.00151649331439499,0.99992620059782,3,31,"DNA-directed 5'-3' RNA polymerase activity","MF","Over","lightcyan1",1.68539325842697
+"83",64,"GO:0003677",0.00170387756350056,0.999734382658668,6,174,"DNA binding","MF","Over","lightcyan1",3.37078651685393
+"84",65,"GO:0005506",0.00210860666582789,0.999883494305389,3,37,"iron ion binding","MF","Over","lightcyan1",1.68539325842697
+"85",66,"GO:0032549",0.00246969594018974,0.999958304163136,2,6,"ribonucleoside binding","MF","Over","lightcyan1",1.12359550561798
+"86",80,"GO:0020037",0.0267255092425163,0.997958173161594,2,41,"heme binding","MF","Over","lightcyan1",1.12359550561798
+"87",82,"GO:0051082",0.0343868474361516,0.996991502843515,2,41,"unfolded protein binding","MF","Over","lightcyan1",1.12359550561798
+"88",85,"GO:0003700",0.0409364704573719,0.99605059541862,2,45,"DNA-binding transcription factor activity","MF","Over","lightcyan1",1.12359550561798
+"89",86,"GO:0018298",0.0000000169951086577882,0.999999999699874,6,31,"protein-chromophore linkage",NA,"Over","lightcyan1",3.37078651685393
+"90",87,"GO:0055114",0.00192458802528564,0.999591454777276,8,346,"oxidation-reduction process",NA,"Over","lightcyan1",4.49438202247191
+"91",1,"GO:0000154",0.0000693695259510446,1,3,3,"rRNA modification","BP","Over","pink",2.25563909774436
+"92",2,"GO:0042254",0.00048855067891053,0.999957512728681,5,21,"ribosome biogenesis","BP","Over","pink",3.7593984962406
+"93",3,"GO:0006415",0.00347633353122849,0.999796332703023,3,11,"translational termination","BP","Over","pink",2.25563909774436
+"94",4,"GO:0006364",0.00367760977124612,0.999595143565915,4,32,"rRNA processing","BP","Over","pink",3.00751879699248
+"95",5,"GO:0006413",0.00414638085623739,0.999215034760833,6,51,"translational initiation","BP","Over","pink",4.51127819548872
+"96",6,"GO:0001732",0.00444561849649639,0.999715456989329,3,11,"formation of cytoplasmic translation initiation complex","BP","Over","pink",2.25563909774436
+"97",8,"GO:0042273",0.00593610213660906,0.99982931818406,2,7,"ribosomal large subunit biogenesis","BP","Over","pink",1.50375939849624
+"98",9,"GO:0009099",0.00733170373498569,0.999794777372827,2,5,"valine biosynthetic process","BP","Over","pink",1.50375939849624
+"99",10,"GO:0009409",0.0106170006203215,0.999005562482845,3,15,"response to cold","BP","Over","pink",2.25563909774436
+"100",11,"GO:0009097",0.01268680813224,0.999485691160092,2,6,"isoleucine biosynthetic process","BP","Over","pink",1.50375939849624
+"101",12,"GO:0006796",0.0138499449820965,0.99945825939973,2,5,"phosphate-containing compound metabolic process","BP","Over","pink",1.50375939849624
+"102",13,"GO:0009651",0.0186521001492709,0.997747428707718,3,21,"response to salt stress","BP","Over","pink",2.25563909774436
+"103",14,"GO:0010501",0.0231134349126066,0.998640535543176,2,7,"RNA secondary structure unwinding","BP","Over","pink",1.50375939849624
+"104",36,"GO:0030488",0.0429142917855569,0.996095113946656,2,11,"tRNA methylation","BP","Over","pink",1.50375939849624
+"105",48,"GO:0005730",0.00000540572893759781,0.999999331413996,10,62,"nucleolus","CC","Over","pink",7.5187969924812
+"106",49,"GO:0005852",0.00112512725524435,0.999918691184283,4,16,"eukaryotic translation initiation factor 3 complex","CC","Over","pink",3.00751879699248
+"107",50,"GO:0032040",0.00116465382481827,0.999913092332875,4,18,"small-subunit processome","CC","Over","pink",3.00751879699248
+"108",51,"GO:0031428",0.00345092669083544,0.99994360931905,2,4,"box C/D RNP complex","CC","Over","pink",1.50375939849624
+"109",52,"GO:0016282",0.00444561849649639,0.999715456989329,3,11,"eukaryotic 43S preinitiation complex","CC","Over","pink",2.25563909774436
+"110",53,"GO:0033290",0.00513855860985748,0.99964620454018,3,12,"eukaryotic 48S preinitiation complex","CC","Over","pink",2.25563909774436
+"111",54,"GO:0030684",0.00628197108816528,0.999900415396024,2,3,"preribosome","CC","Over","pink",1.50375939849624
+"112",56,"GO:0017101",0.00908116498244393,0.999754422678591,2,4,"aminoacyl-tRNA synthetase multienzyme complex","CC","Over","pink",1.50375939849624
+"113",57,"GO:0005829",0.00935555659758553,0.99646608161855,12,185,"cytosol","CC","Over","pink",9.02255639097744
+"114",58,"GO:1990904",0.0170061543881714,0.999194687705025,2,6,"ribonucleoprotein complex","CC","Over","pink",1.50375939849624
+"115",59,"GO:0048046",0.0188328283234399,0.99897014251596,2,8,"apoplast","CC","Over","pink",1.50375939849624
+"116",60,"GO:0010494",0.0217086137587698,0.998765438022043,2,7,"cytoplasmic stress granule","CC","Over","pink",1.50375939849624
+"117",67,"GO:0005737",0.0359010861260696,0.982460556611094,14,276,"cytoplasm","CC","Over","pink",10.5263157894737
+"118",75,"GO:0000049",0.000113991659712684,0.999993235615387,5,16,"tRNA binding","MF","Over","pink",3.7593984962406
+"119",76,"GO:0003743",0.000531580928740495,0.999905476085316,8,64,"translation initiation factor activity","MF","Over","pink",6.01503759398496
+"120",77,"GO:0030515",0.000607161142726918,0.999983786468454,3,7,"snoRNA binding","MF","Over","pink",2.25563909774436
+"121",78,"GO:0004743",0.0108570612133525,0.999677376979785,2,4,"pyruvate kinase activity","MF","Over","pink",1.50375939849624
+"122",79,"GO:0030955",0.0108570612133525,0.999677376979785,2,4,"potassium ion binding","MF","Over","pink",1.50375939849624
+"123",80,"GO:0031369",0.0144306311100787,0.999373755729433,2,6,"translation initiation factor binding","MF","Over","pink",1.50375939849624
+"124",81,"GO:0004358",0.0165590617594968,0.999287661982743,2,5,"glutamate N-acetyltransferase activity","MF","Over","pink",1.50375939849624
+"125",89,"GO:0050080",0.0345783789571305,0.997469705769052,2,7,"malonyl-CoA decarboxylase activity","MF","Over","pink",1.50375939849624
+"126",117,"GO:0004004",0.0179960495603426,0.997969662104388,3,14,NA,NA,"Over","pink",2.25563909774436
+"127",1,"GO:0032259",0.000885712340181357,0.999850251566775,7,94,"methylation","BP","Over","white",19.4444444444444
+"128",2,"GO:0006284",0.00953359779747088,0.999627837017464,2,9,"base-excision repair","BP","Over","white",5.55555555555556
+"129",3,"GO:0048193",0.0133560622521374,0.999353761861064,2,11,"Golgi vesicle transport","BP","Over","white",5.55555555555556
+"130",53,"GO:0008180",0.00584912351092304,0.999834062804016,2,7,"COP9 signalosome","CC","Over","white",5.55555555555556
+"131",54,"GO:0009570",0.0159644521511328,0.996503672276079,5,87,"chloroplast stroma","CC","Over","white",13.8888888888889
+"132",63,"GO:0005643",0.0229778818995533,0.998466371384392,2,14,"nuclear pore","CC","Over","white",5.55555555555556
+"133",70,"GO:0003690",0.00268451934924484,0.999955559386766,2,5,"double-stranded DNA binding","MF","Over","white",5.55555555555556
+"134",71,"GO:0008168",0.00829990923163364,0.998827929637636,4,48,"methyltransferase activity","MF","Over","white",11.1111111111111
+"135",99,"GO:0016740",0.019795110226993,0.995410612980235,5,95,"transferase activity","MF","Over","white",13.8888888888889
+"136",111,"GO:0004672",0.0368955309956845,0.996737997955225,2,18,"protein kinase activity","MF","Over","white",5.55555555555556
+"137",114,"GO:0000287",0.0454987726048375,0.991885095531294,3,47,"magnesium ion binding","MF","Over","white",8.33333333333333
