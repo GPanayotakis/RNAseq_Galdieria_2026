@@ -2,6 +2,4 @@
 
 Hello! This repository includes all data, scripts, and output included in the following manuscript: link
 
-Datasets are deposited on Zenodo. 
-
 Feel free to email me with any questions!
